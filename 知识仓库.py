@@ -1001,6 +1001,19 @@ SEARCH_PROVIDER_CHOICES = (
     ('bocha', '博查（需 Key）'),
     ('off', '关闭联网搜索'),
 )
+# 内置的 OpenAI 兼容接口预设：别人没有 Ollama 也能选一个云端接口、填自己的 Key 就用
+API_PROVIDER_PRESETS = (
+    ('deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-chat'),
+    ('openai', 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
+    ('siliconflow', '硅基流动 SiliconFlow', 'https://api.siliconflow.cn/v1',
+     'Qwen/Qwen2.5-7B-Instruct'),
+    ('dashscope', '阿里云百炼（通义千问）',
+     'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'),
+    ('moonshot', 'Kimi（月之暗面）', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'),
+    ('zhipu', '智谱 GLM', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-flash'),
+    ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', 'deepseek/deepseek-chat'),
+    ('custom', '自定义（自己填地址和模型名）', '', ''),
+)
 _SEARCH_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
               '(KHTML, like Gecko) Chrome/124.0 Safari/537.36')
 
@@ -2620,7 +2633,7 @@ class OllamaClient:
         if not base.startswith('http'):
             base = 'http://' + base
         self.base = base.rstrip('/')
-        self.chat_model = chat_model or 'qwen3.5:27b'
+        self.chat_model = chat_model or ''
         self.embed_model = embed_model or 'bge-m3:latest'
         self.autostart = autostart
         self.keep_alive = '30m'
@@ -5172,10 +5185,10 @@ loadDue();
             if _e_kind == 'local' and _e_model:
                 _embed = _e_model
             self.ollama = OllamaClient(
-                chat_model=settings.get('ollama_model', 'qwen3.5:27b'),
+                chat_model=settings.get('ollama_model') or '',
                 embed_model=_embed)
             self.semantic = SemanticIndex(self.store, self.ollama)
-            self.preferred_ollama_model = settings.get('ollama_model', 'qwen3.5:27b')
+            self.preferred_ollama_model = settings.get('ollama_model') or ''
 
             try:
                 root.geometry('1180x760')
@@ -5805,9 +5818,11 @@ loadDue();
             self.columnconfigure(0, weight=1)
             self.rowconfigure(2, weight=1)
 
-            self.online_var = tk.BooleanVar(value=False)
+            _api0 = ai_config(self.app.settings)
+            self.online_var = tk.BooleanVar(value=bool(_api0))
             self.online_check = ttk.Checkbutton(self, text='是否联网',
-                                                variable=self.online_var)
+                                                variable=self.online_var,
+                                                command=self._on_online_toggle)
             self.online_check.place(relx=1.0, x=-24, y=16, anchor='ne')
             self.api_link = tk.Button(self, text='API 设置', relief='flat', bd=0, bg=BG,
                                       fg='#9a9a9a', font=('Microsoft YaHei UI', 9),
@@ -5860,9 +5875,14 @@ loadDue();
             side.grid(row=0, column=2, sticky='ns', padx=(12, 12), pady=10)
             tk.Label(side, text='模型选择', bg=CARD, fg=MUTED,
                      font=('Microsoft YaHei UI', 9)).pack(anchor='w')
-            self.model_var = tk.StringVar(value=self.app.ollama.chat_model)
+            _api0 = ai_config(self.app.settings)
+            _api_label0 = ('API · %s（云端）' % _api0['model']) if _api0 else ''
+            self.model_var = tk.StringVar(
+                value=_api_label0 or self.app.ollama.chat_model or '检测模型…')
+            _init_values = ((_api_label0,) if _api_label0 else ()) + (
+                (self.app.ollama.chat_model,) if self.app.ollama.chat_model else ())
             self.model_box = ttk.Combobox(side, textvariable=self.model_var, state='readonly',
-                                          width=16, values=(self.app.ollama.chat_model,))
+                                          width=16, values=_init_values or ('检测模型…',))
             self.model_box.pack(pady=(2, 0))
             self.model_box.bind('<<ComboboxSelected>>', self._on_model_change)
 
@@ -5920,7 +5940,7 @@ loadDue();
                              foreground='#333333')
             at.tag_configure('ref_meta', font=('Microsoft YaHei UI', 9),
                              foreground='#999999', lmargin1=16, lmargin2=16, spacing3=3)
-            self._show_answer('提问后，回答会显示在这里。', placeholder=True)
+            self._show_answer('提问后，回答会显示在这里。\n\n没有本地 Ollama？点右上角「API 设置」选一个服务商填上 API Key，就能直接用云端模型。', placeholder=True)
 
             self.status_var = tk.StringVar(value='')
             tk.Label(self, textvariable=self.status_var, bg=BG, fg=MUTED,
@@ -5996,6 +6016,24 @@ loadDue();
             widget.configure(state='disabled')
             widget.see('1.0')
 
+        def _on_online_toggle(self):
+            """勾选/取消「是否联网」时，同步模型下拉框的显示。"""
+            if self.online_var.get():
+                cfg = ai_config(self.app.settings)
+                if not cfg:
+                    self.online_var.set(False)
+                    self.status_var.set('还没配置云端 API：点右上角「API 设置」选服务商并填 Key 即可。')
+                    return
+                self.model_var.set('API · %s（云端）' % cfg['model'])
+                self.status_var.set('已切到云端 API（%s）' % cfg['model'])
+            else:
+                local = self.app.ollama.chat_model or self.app.preferred_ollama_model
+                if local:
+                    self.model_var.set(local)
+                    self.status_var.set('已切到本地 Ollama：%s' % local)
+                else:
+                    self.status_var.set('已取消云端 API；本地没有可用 Ollama 模型，可在「模型分配」里指定各环节模型。')
+
         def _on_model_change(self, _event=None):
             model = self.model_var.get().strip()
             if not model:
@@ -6005,13 +6043,17 @@ loadDue();
                     self.online_var.set(True)
                 except Exception:
                     pass
-                self.status_var.set('已选云端 API：提问会走 API（仍需勾选「是否联网」）')
+                self.status_var.set('已选云端 API：提问会走云端模型')
                 return
+            try:
+                self.online_var.set(False)
+            except Exception:
+                pass
             self.app.ollama.chat_model = model
             self.app.preferred_ollama_model = model
             self.app.settings['ollama_model'] = model
             save_settings(self.app.settings)
-            self.status_var.set('')
+            self.status_var.set('已选本地模型：%s' % model)
 
         def refresh_models(self):
             def work():
@@ -6024,30 +6066,42 @@ loadDue();
             threading.Thread(target=work, daemon=True).start()
 
         def on_models(self, names, error=None):
-            if error or not names:
-                self.status_var.set('本地模型未连接：%s' % str(error or '没有模型')[:90])
-                return
+            names = list(names or [])
             values = [n for n in names
                       if not any(k in n.lower() for k in ('bge', 'embed', 'nomic'))] or list(names)
-            api_cfg = ai_config()
+            api_cfg = ai_config(self.app.settings)
             api_label = ''
             if api_cfg:
                 api_label = 'API · %s（云端）' % api_cfg['model']
                 values = [api_label] + list(values)
             self.model_box.configure(values=values)
-            preferred = self.app.preferred_ollama_model
             current = self.model_var.get().strip()
-            if current.startswith('API ·') and api_label:
+            if api_label and (not names or self.online_var.get()):
                 self.model_var.set(api_label)
+                if not names:
+                    try:
+                        self.online_var.set(True)
+                    except Exception:
+                        pass
+                    self.status_var.set('未检测到本地 Ollama，使用云端 API（%s）' % api_cfg['model'])
+                else:
+                    self.status_var.set('默认使用云端 API（%s）；取消「是否联网」则改用本地 Ollama' % api_cfg['model'])
                 return
+            if not values:
+                self.status_var.set('未检测到本地模型；点右上角「API 设置」选服务商并填 API Key 即可用云端模型。')
+                return
+            local_values = [v for v in values if not v.startswith('API ·')]
+            preferred = self.app.preferred_ollama_model
             note = ''
-            if current and current in values:
+            if current and current in local_values:
                 chosen = current
-            elif preferred in values:
+            elif preferred in local_values:
                 chosen = preferred
+            elif local_values:
+                chosen = next((n for n in local_values if 'qwen3.5' in n.lower()), local_values[0])
+                note = ('（%s 未安装，暂用 %s）' % (preferred, chosen)) if preferred else ''
             else:
-                chosen = next((n for n in values if 'qwen3.5' in n.lower()), values[0])
-                note = '（%s 未安装，暂用 %s）' % (preferred, chosen)
+                return
             self.model_var.set(chosen)
             self.app.ollama.chat_model = chosen
             if note:
@@ -6149,9 +6203,10 @@ loadDue();
                             return
                     retrieve_query = build_retrieval_query(question, understanding)
                     hint_context = describe_understanding(understanding)
-                    # 重排模型：模型分配里单独选了就用选的；没选则用本地当前对话模型
+                    # 重排模型：单独分配了就按分配的来；没分配则云端模式走云端 API、本地模式走当前 Ollama 模型
                     r_kind, r_model = task_model(s, 'rerank')
                     rerank_fn = None
+                    api_cfg_now = ai_config(s) if online else None
                     if r_kind == 'local' and r_model:
                         rerank_fn = (lambda q, sl, max_candidates=10, context='', _m=r_model:
                                      self.app.ollama.rerank(
@@ -6164,18 +6219,27 @@ loadDue();
                                          api_rerank(_c, q, sl,
                                                     max_candidates=max_candidates,
                                                     context=context))
-                    if names:
-                        missing = self.app.semantic.missing_count()
-                        if missing:
-                            self.app.root.after(0, lambda: self.status_var.set(
-                                '补语义索引 %d 条…' % missing))
-                            self.app.semantic.build_missing(
-                                progress=lambda done, total: self.app.root.after(
-                                    0, lambda d=done, t=total: self.status_var.set(
-                                        '语义索引 %d/%d' % (d, t))))
+                    elif not r_kind and api_cfg_now:
+                        # 没单独分配 + 用云端 API 回答：重排也走云端模型（没装 Ollama 也能用）
+                        rerank_fn = (lambda q, sl, max_candidates=10, context='', _c=api_cfg_now:
+                                     api_rerank(_c, q, sl,
+                                                max_candidates=max_candidates,
+                                                context=context))
+                    if names or rerank_fn is not None:
+                        if names:
+                            missing = self.app.semantic.missing_count()
+                            if missing:
+                                self.app.root.after(0, lambda: self.status_var.set(
+                                    '补语义索引 %d 条…' % missing))
+                                self.app.semantic.build_missing(
+                                    progress=lambda done, total: self.app.root.after(
+                                        0, lambda d=done, t=total: self.status_var.set(
+                                            '语义索引 %d/%d' % (d, t))))
                         results, meta = local_retrieve(
-                            self.app.store, self.app.index, self.app.semantic,
-                            self.app.ollama, retrieve_query, progress=progress,
+                            self.app.store, self.app.index,
+                            self.app.semantic if names else None,
+                            self.app.ollama if names else None,
+                            retrieve_query, progress=progress,
                             hint_context=hint_context, rerank_fn=rerank_fn)
                     else:
                         hits = self.app.index.search(retrieve_query, top_k=8)
@@ -9446,37 +9510,62 @@ loadDue();
             super().__init__(app.root)
             self.app = app
             self.title('API 设置')
-            self.geometry('700x690')
+            self.geometry('720x770')
             self.transient(app.root)
             self.grab_set()
             self.configure(bg=BG)
             self.columnconfigure(1, weight=1)
             settings = app.settings
             self.base_var = tk.StringVar(
-                value=str(settings.get('api_base') or 'https://api.deepseek.com'))
+                value=str(settings.get('api_base') or ''))
             self.key_var = tk.StringVar(value=str(settings.get('api_key') or ''))
             self.model_var = tk.StringVar(
-                value=str(settings.get('api_model') or 'deepseek-chat'))
+                value=str(settings.get('api_model') or ''))
             self.whisper_var = tk.StringVar(
                 value=str(settings.get('whisper_model') or 'tiny'))
 
-            ttk.Label(self, text='OpenAI 兼容接口（DeepSeek / OpenAI / 通义 / Kimi 等）',
+            ttk.Label(self, text='云端模型接口（OpenAI 兼容）：选一个服务商预设，填上自己的 API Key 就能用，不需要本地 Ollama',
                       foreground=MUTED).grid(row=0, column=0, columnspan=2,
                                              sticky='w', padx=18, pady=(16, 10))
-            self._row(1, '接口地址', self.base_var)
-            self._row(2, 'API Key', self.key_var, show='*')
-            self._row(3, '模型名', self.model_var)
-            tk.Label(self, text='语音模型', bg=BG, fg='#333333',
+            preset_labels = [label for _key, label, _base, _model in API_PROVIDER_PRESETS]
+            cur_base = str(settings.get('api_base') or '').strip().rstrip('/')
+            cur_model = str(settings.get('api_model') or '').strip()
+            cur_label = ('DeepSeek' if (not cur_base and not cur_model)
+                         else '自定义（自己填地址和模型名）')
+            if cur_base or cur_model:
+                for _key, _label, _base, _model in API_PROVIDER_PRESETS:
+                    if _base and _base.rstrip('/') == cur_base and _model == cur_model:
+                        cur_label = _label
+                        break
+            if not self.base_var.get():
+                matched = [x for x in API_PROVIDER_PRESETS if x[1] == cur_label]
+                if matched and matched[0][2]:
+                    self.base_var.set(matched[0][2])
+                    if not self.model_var.get():
+                        self.model_var.set(matched[0][3])
+            self.provider_var = tk.StringVar(value=cur_label)
+            tk.Label(self, text='服务商预设', bg=BG, fg='#333333',
                      font=('Microsoft YaHei UI', 9)).grid(
-                row=4, column=0, sticky='w', padx=(18, 10), pady=6)
+                row=1, column=0, sticky='w', padx=(18, 10), pady=6)
+            self.provider_box = ttk.Combobox(
+                self, textvariable=self.provider_var, values=preset_labels,
+                state='readonly', width=28)
+            self.provider_box.grid(row=1, column=1, sticky='w', padx=(0, 18), pady=6)
+            self.provider_box.bind('<<ComboboxSelected>>', self._apply_preset)
+            self._row(2, '接口地址', self.base_var)
+            self._row(3, 'API Key', self.key_var, show='*')
+            self._row(4, '模型名', self.model_var)
+            tk.Label(self, text='语音模型（可选）', bg=BG, fg='#333333',
+                     font=('Microsoft YaHei UI', 9)).grid(
+                row=5, column=0, sticky='w', padx=(18, 10), pady=6)
             self.whisper_box = ttk.Combobox(self, textvariable=self.whisper_var,
                                             values=('tiny', 'base', 'small', 'medium',
                                                     'large-v3', 'large-v3-turbo'),
                                             state='readonly', width=18)
-            self.whisper_box.grid(row=4, column=1, sticky='w', padx=(0, 18), pady=6)
-            tk.Label(self, text='画面模型', bg=BG, fg='#333333',
+            self.whisper_box.grid(row=5, column=1, sticky='w', padx=(0, 18), pady=6)
+            tk.Label(self, text='画面模型（可选）', bg=BG, fg='#333333',
                      font=('Microsoft YaHei UI', 9)).grid(
-                row=5, column=0, sticky='w', padx=(18, 10), pady=6)
+                row=6, column=0, sticky='w', padx=(18, 10), pady=6)
             self.vision_var = tk.StringVar(
                 value=str(settings.get('vision_model') or 'qwen3-vl:8b-instruct'))
             self.vision_box = ttk.Combobox(
@@ -9484,46 +9573,55 @@ loadDue();
                 values=('qwen3-vl:8b-instruct', 'qwen3-vl:4b-instruct',
                         'qwen3-vl:32b', 'qwen3-vl:fixed'),
                 state='readonly', width=22)
-            self.vision_box.grid(row=5, column=1, sticky='w', padx=(0, 18), pady=6)
+            self.vision_box.grid(row=6, column=1, sticky='w', padx=(0, 18), pady=6)
             self.api_vision_var = tk.StringVar(
                 value=str(settings.get('api_vision_model') or ''))
-            self._row(6, '画面API模型（可选）', self.api_vision_var)
-            tk.Label(self, text='联网搜索', bg=BG, fg='#333333',
+            self._row(7, '画面API模型（可选）', self.api_vision_var)
+            tk.Label(self, text='联网搜索（可选）', bg=BG, fg='#333333',
                      font=('Microsoft YaHei UI', 9)).grid(
-                row=7, column=0, sticky='w', padx=(18, 10), pady=6)
+                row=8, column=0, sticky='w', padx=(18, 10), pady=6)
             self.search_provider_var = tk.StringVar()
             provider_labels = [label for _key, label in SEARCH_PROVIDER_CHOICES]
-            saved_provider = str(settings.get('search_provider') or 'bing').strip().lower()
+            saved_provider = str(settings.get('search_provider') or 'free').strip().lower()
+            if saved_provider == 'bing':
+                saved_provider = 'free'
             saved_label = next((lab for key, lab in SEARCH_PROVIDER_CHOICES
                                 if key == saved_provider), provider_labels[0])
             self.search_provider_var.set(saved_label)
             self.search_box = ttk.Combobox(self, textvariable=self.search_provider_var,
                                            values=provider_labels, state='readonly',
-                                           width=24)
-            self.search_box.grid(row=7, column=1, sticky='w', padx=(0, 18), pady=6)
+                                           width=26)
+            self.search_box.grid(row=8, column=1, sticky='w', padx=(0, 18), pady=6)
             self.search_key_var = tk.StringVar(
                 value=str(settings.get('search_api_key') or ''))
-            self._row(8, '搜索 Key（可选）', self.search_key_var, show='*')
-            tk.Label(self, text='语音模型用于视频转写（tiny 已缓存；large-v3-turbo 更准但约 1.6GB）。'
-                                '画面模型由 Ollama 跑；填了「画面API模型」（如 gpt-4o、qwen-vl-max 等支持视觉的模型）'
-                                '就优先用云端做画面分析。联网搜索默认用必应 RSS（免费、无需 Key），'
-                                '也可选 Tavily / 博查 并填对应 Key；选「关闭联网搜索」则不联网。'
+            self._row(9, '搜索 Key（可选）', self.search_key_var, show='*')
+            tk.Label(self, text='没有本地 Ollama 也能用：在「服务商预设」里选一个（DeepSeek / OpenAI / 硅基流动 / 通义 / Kimi / 智谱 / OpenRouter），'
+                                '填上你自己的 API Key 保存即可，之后问答默认走云端模型。'
+                                '本地 Ollama 只是可选项；语音/画面模型、联网搜索（默认内置免费搜索 360/百度，也可选 Tavily / 博查）按需配置。'
                                 'Key 只保存在本机 设置.json。',
                      bg=BG, fg='#999999', font=('Microsoft YaHei UI', 9),
-                     wraplength=620, justify='left').grid(
-                row=9, column=0, columnspan=2, sticky='w', padx=18, pady=(8, 0))
+                     wraplength=640, justify='left').grid(
+                row=10, column=0, columnspan=2, sticky='w', padx=18, pady=(8, 0))
             self.status_var = tk.StringVar(value='')
             tk.Label(self, textvariable=self.status_var, bg=BG, fg=MUTED,
                      font=('Microsoft YaHei UI', 9)).grid(
-                row=10, column=0, columnspan=2, sticky='w', padx=18, pady=(6, 0))
+                row=11, column=0, columnspan=2, sticky='w', padx=18, pady=(6, 0))
             buttons = tk.Frame(self, bg=BG)
-            buttons.grid(row=11, column=0, columnspan=2, sticky='ew',
+            buttons.grid(row=12, column=0, columnspan=2, sticky='ew',
                          padx=18, pady=(10, 16))
             ttk.Button(buttons, text='测试连接', command=self.test).pack(side='left')
             ttk.Button(buttons, text='保存', command=self.save).pack(side='right')
             ttk.Button(buttons, text='取消', command=self.destroy).pack(
                 side='right', padx=(0, 8))
             self.bind('<Escape>', lambda _e: self.destroy())
+
+        def _apply_preset(self, _event=None):
+            label = self.provider_var.get().strip()
+            for _key, _label, base, model in API_PROVIDER_PRESETS:
+                if _label == label and base:
+                    self.base_var.set(base)
+                    self.model_var.set(model)
+                    return
 
         def _row(self, row, label, var, show=None):
             tk.Label(self, text=label, bg=BG, fg='#333333',
@@ -9566,10 +9664,18 @@ loadDue();
             self.app.settings['api_vision_model'] = self.api_vision_var.get().strip()
             label_to_provider = {lab: key for key, lab in SEARCH_PROVIDER_CHOICES}
             self.app.settings['search_provider'] = label_to_provider.get(
-                self.search_provider_var.get().strip(), 'bing')
+                self.search_provider_var.get().strip(), 'free')
             self.app.settings['search_api_key'] = self.search_key_var.get().strip()
             save_settings(self.app.settings)
-            self.app.set_status('API 配置已保存；勾选「是否联网」即可用 API 回答。')
+            self.app.set_status('API 配置已保存。')
+            try:
+                ask = getattr(self.app, 'ask', None)
+                if ask is not None and config['key'] and config['base']:
+                    ask.online_var.set(True)
+                    ask.model_var.set('API · %s（云端）' % (config['model'] or 'API'))
+                    ask.refresh_models()
+            except Exception:
+                pass
             self.destroy()
 
     class ModelAssignDialog(tk.Toplevel):
