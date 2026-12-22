@@ -1,0 +1,36 @@
+# 运行数据（个人知识库、密钥、缓存等，绝不提交）
+设置.json
+知识仓库.db
+知识仓库.db-*
+备份/
+视频缓存/
+图片/
+字幕/
+bin/
+edge_douyin_profile/
+来源编号.json
+已下载.json
+已分析链接.json
+已同步收藏.json
+已删除视频.json
+失败链接.json
+视频队列.json
+知识缺口.json
+别名.json
+视图.json
+已蒸馏书籍.json
+启动错误.log
+*.lnk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

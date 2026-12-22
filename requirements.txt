@@ -1,0 +1,15 @@
+# 核心依赖
+requests>=2.31
+numpy>=1.24
+scikit-learn>=1.3
+Pillow>=10.0
+lxml>=4.9
+pystray>=0.19
+websocket-client>=1.6
+
+# 可选功能依赖（不用对应功能可不装）
+yt-dlp>=2024.1.1          # 视频链接下载
+faster-whisper>=1.0       # 视频语音转写
+ctranslate2>=4.0          # faster-whisper 后端（显存/CPU 计算）
+opencv-python>=4.8        # 视频抽帧画面分析
+pypdf>=4.0                # PDF 书籍蒸馏
