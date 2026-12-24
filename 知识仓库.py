@@ -3430,6 +3430,34 @@ def _safe_filename(name):
     return name[:80]
 
 
+DOWNLOAD_NAME_EXTS = ('.mp4', '.mkv', '.mov', '.avi', '.webm', '.flv', '.m4v', '.wmv', '.mpg', '.mpeg')
+
+
+def clean_download_base_name(raw):
+    """下载文件名（可选）：去路径/非法字符/多打的扩展名；空则返回空串。"""
+    text = _safe_filename(str(raw or ''))
+    text = re.sub(r'^\[KB\]\s*', '', text, flags=re.I)
+    text = re.sub(r'\.(?:%s)$' % '|'.join(e.lstrip('.') for e in DOWNLOAD_NAME_EXTS),
+                  '', text, flags=re.I)
+    return text.strip(' .')[:80]
+
+
+def unique_download_base(folder, base):
+    """给自定义文件名挑一个不冲突的：已有同名 [KB] 文件就加 (2)、(3)…"""
+    base = base or ''
+    if not base:
+        return ''
+    candidate = base
+    n = 2
+    while any(os.path.isfile(os.path.join(folder, '[KB] ' + candidate + ext))
+              for ext in DOWNLOAD_NAME_EXTS):
+        candidate = '%s (%d)' % (base, n)
+        n += 1
+        if n > 999:
+            break
+    return candidate
+
+
 def _download_stream(url, path, headers, say, label):
     import requests
     with requests.get(url, headers=headers, timeout=90, stream=True) as resp:
@@ -3486,7 +3514,7 @@ def fetch_article(url, timeout=30):
     return title, text
 
 
-def douyin_download(video_url, folder, progress=None):
+def douyin_download(video_url, folder, progress=None, base_name=None):
     """用无头 Edge 打开抖音页，抓取 DASH 音视频流再合并（绕过签名/登录限制）。"""
     import json as _json
     import urllib.request
@@ -3673,14 +3701,16 @@ def douyin_download(video_url, folder, progress=None):
                                                   (desc or '')[:1500]))
         raise RuntimeError('没抓到视频流：链接可能已失效，或作品是图文/需要验证。请在抖音里重新复制分享链接再试')
 
-    plain_name = _safe_filename(title) or '抖音视频'
+    explicit_name = bool(str(base_name or '').strip())
+    plain_name = _safe_filename(base_name or title) or '抖音视频'
     name = '[KB] ' + plain_name
     out_path = os.path.join(folder, name + '.mp4')
     plain_path = os.path.join(folder, plain_name + '.mp4')
-    for cand in (out_path, plain_path):
-        if os.path.isfile(cand) and os.path.getsize(cand) > 1024:
-            say('本地已有同名视频，跳过下载')
-            return title or plain_name, cand
+    if not explicit_name:
+        for cand in (out_path, plain_path):
+            if os.path.isfile(cand) and os.path.getsize(cand) > 1024:
+                say('本地已有同名视频，跳过下载')
+                return title or plain_name, cand
 
     headers = {
         'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -8308,7 +8338,7 @@ loadDue();
             super().__init__(app.root)
             self.app = app
             self.title('同步抖音收藏')
-            self.geometry('520x600')
+            self.geometry('600x680')
             self.transient(app.root)
             self.configure(bg=BG)
             self.columnconfigure(0, weight=1)
@@ -8325,8 +8355,38 @@ loadDue();
                 row=0, column=0, sticky='w', padx=18, pady=(14, 8))
             self.qr_label = tk.Label(self, bg=BG)
             self.qr_label.grid(row=1, column=0, pady=4)
+            opt = tk.Frame(self, bg=BG)
+            opt.grid(row=2, column=0, sticky='ew', padx=18, pady=(8, 0))
+            tk.Label(opt, text='保存到', bg=BG, fg=MUTED,
+                     font=('Microsoft YaHei UI', 9)).pack(side='left')
+            self.dir_var = tk.StringVar(value=str(
+                app.settings.get('fetch_dir')
+                or os.path.join(os.path.expanduser('~'), 'Downloads')))
+            tk.Entry(opt, textvariable=self.dir_var, width=38, bd=0,
+                     highlightbackground=LINE, highlightthickness=1,
+                     font=('Microsoft YaHei UI', 9)).pack(
+                side='left', padx=(6, 4), ipady=3)
+            ttk.Button(opt, text='选择…', width=6, command=self._pick_dir).pack(side='left')
+            opt_name = tk.Frame(self, bg=BG)
+            opt_name.grid(row=3, column=0, sticky='ew', padx=18, pady=(6, 0))
+            tk.Label(opt_name, text='文件名', bg=BG, fg=MUTED,
+                     font=('Microsoft YaHei UI', 9)).pack(side='left')
+            self.name_var = tk.StringVar(value=str(app.settings.get('fav_name') or ''))
+            tk.Entry(opt_name, textvariable=self.name_var, width=22, bd=0,
+                     highlightbackground=LINE, highlightthickness=1,
+                     font=('Microsoft YaHei UI', 9)).pack(
+                side='left', padx=(6, 8), ipady=3)
+            tk.Label(opt_name, text='可选，留空=用原视频标题；多条新收藏自动加 _1、_2…',
+                     bg=BG, fg='#999999', font=('Microsoft YaHei UI', 9)).pack(side='left')
+            opt2 = tk.Frame(self, bg=BG)
+            opt2.grid(row=4, column=0, sticky='ew', padx=18, pady=(6, 0))
+            self.auto_var = tk.BooleanVar(
+                value=bool(app.settings.get('fetch_auto_queue', True)))
+            ttk.Checkbutton(opt2, text='下载后加入分析队列（不勾选则只下载，不自动分析）',
+                            variable=self.auto_var,
+                            command=self._save_options).pack(side='left')
             bar = tk.Frame(self, bg=BG)
-            bar.grid(row=2, column=0, sticky='ew', padx=18, pady=(10, 16))
+            bar.grid(row=5, column=0, sticky='ew', padx=18, pady=(10, 16))
             ttk.Button(bar, text='扫码登录', command=self.login).pack(side='left')
             ttk.Button(bar, text='切换账号',
                        command=lambda: self.login(True)).pack(side='left', padx=(8, 0))
@@ -8335,6 +8395,21 @@ loadDue();
             ttk.Button(bar, text='关闭', command=self.destroy).pack(side='right')
             self.bind('<Escape>', lambda _e: self.destroy())
             self.after(300, self._show_login_status)
+
+        def _pick_dir(self):
+            chosen = filedialog.askdirectory(parent=self, title='保存到哪个文件夹',
+                                             initialdir=self.dir_var.get() or None)
+            if chosen:
+                self.dir_var.set(chosen)
+                self._save_options()
+
+        def _save_options(self):
+            folder = self.dir_var.get().strip() or os.path.join(
+                os.path.expanduser('~'), 'Downloads')
+            self.app.settings['fetch_dir'] = folder
+            self.app.settings['fetch_auto_queue'] = bool(self.auto_var.get())
+            self.app.settings['fav_name'] = clean_download_base_name(self.name_var.get())
+            save_settings(self.app.settings)
 
         def _show_login_status(self):
             def work():
@@ -8506,6 +8581,21 @@ loadDue();
         def sync(self):
             if self._busy:
                 return
+            folder = self.dir_var.get().strip() or os.path.join(
+                os.path.expanduser('~'), 'Downloads')
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError as exc:
+                messagebox.showerror(APP_TITLE, '保存目录不可用：%s' % exc, parent=self)
+                return
+            name_base = clean_download_base_name(self.name_var.get())
+            if self.name_var.get().strip() and not name_base:
+                messagebox.showinfo(
+                    APP_TITLE, '文件名无效：请换一个名字（不能含 \\ / : * ? " < > |）。',
+                    parent=self)
+                return
+            self.dir_var.set(folder)
+            self._save_options()
             self._busy = True
             self.status_var.set('拉取收藏列表…')
 
@@ -8561,8 +8651,6 @@ loadDue();
                 if not new_ids:
                     self.app.root.after(0, lambda: self._done([], len(ids)))
                     return
-                folder = str(self.app.settings.get('fetch_dir')
-                             or os.path.join(os.path.expanduser('~'), 'Downloads'))
                 known_titles = known_video_titles(self.app.store)
                 files = []
                 already = 0
@@ -8581,7 +8669,13 @@ loadDue();
                         self.app.root.after(0, lambda: self.status_var.set(
                             '下载 %d/%d：%s' % (i, n, text)))
                     try:
-                        title, path = douyin_download(url, folder, progress=prog)
+                        out_base = ''
+                        if name_base:
+                            out_base = (name_base if len(new_ids) == 1
+                                        else '%s_%d' % (name_base, index))
+                            out_base = unique_download_base(folder, out_base)
+                        title, path = douyin_download(url, folder, progress=prog,
+                                                      base_name=out_base or None)
                         if title and not desc and video_title_known(title, known_titles):
                             already += 1
                             try:
@@ -8624,7 +8718,7 @@ loadDue();
                             self.app.root.after(
                                 0, lambda e=text[:80]: self.status_var.set(
                                     '跳过 1 条：%s' % e))
-                self.app.root.after(0, lambda: self._done(files, len(ids), already))
+                self.app.root.after(0, lambda: self._done(files, len(ids), already, folder))
 
             threading.Thread(target=work, daemon=True).start()
 
@@ -8645,12 +8739,17 @@ loadDue();
             except Exception:
                 pass
 
-        def _done(self, files, total, already=0):
+        def _done(self, files, total, already=0, folder=''):
             self._busy = False
             if not files:
                 extra = ('，其中 %d 条仓库里已有' % already) if already else ''
                 self.status_var.set('没有新收藏需要下载（共 %d 条收藏%s）。'
                                     % (total, extra))
+                return
+            if not self.auto_var.get():
+                self.status_var.set(
+                    '已下载 %d 条新收藏，保存在：%s（未加入分析队列，可用「分析视频文件夹」手动分析）'
+                    % (len(files), folder or os.path.dirname(files[0])))
                 return
             self.status_var.set('已下载 %d 条新收藏，正在加入分析队列…' % len(files))
             try:
@@ -8688,11 +8787,11 @@ loadDue();
             self._load_done()
 
             self.title('视频获取')
-            self.geometry('860x580')
+            self.geometry('860x620')
             self.transient(app.root)
             self.configure(bg=BG)
             self.columnconfigure(0, weight=1)
-            self.rowconfigure(4, weight=1)
+            self.rowconfigure(5, weight=1)
 
             tk.Label(self, text='粘贴视频链接，一行一个；整段分享文本也行，可一次粘多条，按顺序批量下载。',
                      bg=BG, fg=MUTED, font=('Microsoft YaHei UI', 9)).grid(
@@ -8727,8 +8826,19 @@ loadDue();
                        command=lambda: VideoDialog(self.app, standalone=True)).pack(
                 side='left', padx=(6, 0))
 
+            line_name = tk.Frame(self, bg=BG)
+            line_name.grid(row=3, column=0, sticky='ew', padx=18, pady=(8, 0))
+            tk.Label(line_name, text='文件名', bg=BG, fg=MUTED,
+                     font=('Microsoft YaHei UI', 9)).pack(side='left')
+            self.name_var = tk.StringVar(value=str(app.settings.get('fetch_name') or ''))
+            tk.Entry(line_name, textvariable=self.name_var, width=28, bd=0,
+                     highlightbackground=LINE, highlightthickness=1,
+                     font=('Microsoft YaHei UI', 9)).pack(side='left', padx=(6, 8), ipady=4)
+            tk.Label(line_name, text='可选，留空=用原视频标题；多条链接自动加 _1、_2…（都会保留 [KB] 标记）',
+                     bg=BG, fg='#999999', font=('Microsoft YaHei UI', 9)).pack(side='left')
+
             line2 = tk.Frame(self, bg=BG)
-            line2.grid(row=3, column=0, sticky='ew', padx=18, pady=(8, 8))
+            line2.grid(row=4, column=0, sticky='ew', padx=18, pady=(8, 8))
             tk.Label(line2, text='清晰度', bg=BG, fg=MUTED,
                      font=('Microsoft YaHei UI', 9)).pack(side='left')
             self.fmt_var = tk.StringVar(value=str(app.settings.get('fetch_format') or '最高'))
@@ -8745,12 +8855,13 @@ loadDue();
             tk.Entry(line2, textvariable=self.proxy_var, width=20, bd=0,
                      highlightbackground=LINE, highlightthickness=1,
                      font=('Microsoft YaHei UI', 9)).pack(side='left', padx=(4, 12), ipady=3)
-            self.auto_var = tk.BooleanVar(value=True)
+            self.auto_var = tk.BooleanVar(
+                value=bool(app.settings.get('fetch_auto_queue', True)))
             ttk.Checkbutton(line2, text='下载后加入分析队列',
                             variable=self.auto_var).pack(side='left')
 
             table = tk.Frame(self, bg=BG)
-            table.grid(row=4, column=0, sticky='nsew', padx=18)
+            table.grid(row=5, column=0, sticky='nsew', padx=18)
             table.rowconfigure(0, weight=1)
             table.columnconfigure(0, weight=1)
             self.tree = ttk.Treeview(table, columns=('url', 'title', 'state', 'info'),
@@ -8768,7 +8879,7 @@ loadDue();
             self.tree.configure(yscrollcommand=scroll.set)
 
             bar = tk.Frame(self, bg=BG)
-            bar.grid(row=5, column=0, sticky='ew', padx=18, pady=(10, 4))
+            bar.grid(row=6, column=0, sticky='ew', padx=18, pady=(10, 4))
             self.start_button = ttk.Button(bar, text='开始下载', command=self._toggle)
             self.start_button.pack(side='left')
             ttk.Button(bar, text='关闭', command=self._close).pack(side='right')
@@ -8777,7 +8888,7 @@ loadDue();
                 value='抖音需要 Cookie：选 Edge；YouTube 等被墙站点需要代理。')
             tk.Label(self, textvariable=self.footer, bg=BG, fg=MUTED,
                      font=('Microsoft YaHei UI', 9)).grid(
-                row=6, column=0, sticky='w', padx=18, pady=(0, 14))
+                row=7, column=0, sticky='w', padx=18, pady=(0, 14))
 
             self.bind('<Escape>', lambda _e: self._close())
 
@@ -8845,6 +8956,12 @@ loadDue();
             except OSError as exc:
                 messagebox.showerror(APP_TITLE, '保存目录不可用：%s' % exc, parent=self)
                 return
+            name_base = clean_download_base_name(self.name_var.get())
+            if self.name_var.get().strip() and not name_base:
+                messagebox.showinfo(
+                    APP_TITLE, '文件名无效：请换一个名字（不能含 \\ / : * ? " < > |）。',
+                    parent=self)
+                return
             busy = ''
             if any('douyin.com' not in u.lower() for u in urls):
                 busy = self._cookie_browser_running()
@@ -8859,6 +8976,8 @@ loadDue();
             self.app.settings['fetch_format'] = self.fmt_var.get()
             self.app.settings['fetch_cookie'] = self.cookie_var.get()
             self.app.settings['fetch_proxy'] = self.proxy_var.get().strip()
+            self.app.settings['fetch_auto_queue'] = bool(self.auto_var.get())
+            self.app.settings['fetch_name'] = name_base
             save_settings(self.app.settings)
 
             self._running = True
@@ -8873,20 +8992,24 @@ loadDue();
                 shown = url if len(url) <= 70 else url[:67] + '...'
                 self.tree.insert("", 'end', iid=iid, values=(shown, "", '等待', ""))
                 pairs.append((iid, url))
-            threading.Thread(target=self._worker, args=(pairs, folder),
+            threading.Thread(target=self._worker, args=(pairs, folder, name_base),
                              daemon=True).start()
 
-        def _build_opts(self, hook, folder):
+        def _build_opts(self, hook, folder, out_base=''):
             fmt = self.fmt_var.get()
             height = {'最高': None, '1080p': 1080, '720p': 720, '480p': 480}.get(fmt)
             if height:
                 selector = 'bv*[height<=%d]+ba/b[height<=%d]/b' % (height, height)
             else:
                 selector = 'bv*+ba/b'
+            if out_base:
+                outtmpl = os.path.join(folder, '[KB] ' + out_base.replace('%', '%%') + '.%(ext)s')
+            else:
+                outtmpl = os.path.join(folder, '[KB] %(title).150B [%(id)s].%(ext)s')
             opts = {
                 'format': selector,
                 'merge_output_format': 'mp4',
-                'outtmpl': os.path.join(folder, '[KB] %(title).150B [%(id)s].%(ext)s'),
+                'outtmpl': outtmpl,
                 'noplaylist': True,
                 'windowsfilenames': True,
                 'quiet': True,
@@ -9023,9 +9146,9 @@ loadDue();
             except Exception:
                 self._set_row(iid, '失败', '存入收件箱失败')
 
-        def _download_with_ytdlp(self, iid, url, folder):
+        def _download_with_ytdlp(self, iid, url, folder, out_base=''):
             import yt_dlp
-            opts = self._build_opts(self._make_hook(iid), folder)
+            opts = self._build_opts(self._make_hook(iid), folder, out_base)
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
             title = (info or {}).get('title') or ""
@@ -9041,9 +9164,9 @@ loadDue();
                         pass
             return title, path
 
-        def _worker(self, pairs, folder):
+        def _worker(self, pairs, folder, name_base=''):
             files = []
-            for iid, url in pairs:
+            for idx, (iid, url) in enumerate(pairs, 1):
                 if self._stop:
                     self._ui(self._set_row, iid, '已停止', "")
                     continue
@@ -9053,6 +9176,10 @@ loadDue();
                     self._ui(self._set_row, iid, '跳过',
                              '之前已下载：' + os.path.basename(prev['path']))
                     continue
+                out_base = ''
+                if name_base:
+                    out_base = name_base if len(pairs) == 1 else '%s_%d' % (name_base, idx)
+                    out_base = unique_download_base(folder, out_base)
 
                 def progress(text, _iid=iid):
                     self._ui(self._set_row, _iid, '下载中', text)
@@ -9061,9 +9188,12 @@ loadDue();
                     self._ui(self._set_row, iid, '解析中', '获取视频信息…')
                     try:
                         if is_douyin:
-                            title, path = douyin_download(url, folder, progress=progress)
+                            title, path = douyin_download(
+                                url, folder, progress=progress,
+                                base_name=out_base or None)
                         else:
-                            title, path = self._download_with_ytdlp(iid, url, folder)
+                            title, path = self._download_with_ytdlp(
+                                iid, url, folder, out_base=out_base)
                         if path:
                             files.append(path)
                         self._fail_counts.pop(url, None)
@@ -9184,6 +9314,8 @@ loadDue();
             ok = sum(1 for r in self._rows.values() if r['state'] == '完成')
             bad = sum(1 for r in self._rows.values() if r['state'] == '失败')
             text = '下载结束：完成 %d 条，失败 %d 条。' % (ok, bad)
+            if files and not self.auto_var.get():
+                text += ' 已保存到：%s（未加入分析队列）' % os.path.dirname(files[0])
             self.footer.set(text)
             try:
                 self.app.set_status(text)
