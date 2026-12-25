@@ -8361,7 +8361,7 @@ loadDue();
                      font=('Microsoft YaHei UI', 9)).pack(side='left')
             self.dir_var = tk.StringVar(value=str(
                 app.settings.get('fetch_dir')
-                or os.path.join(os.path.expanduser('~'), 'Downloads')))
+                or os.path.join(HERE, '视频下载')))
             tk.Entry(opt, textvariable=self.dir_var, width=38, bd=0,
                      highlightbackground=LINE, highlightthickness=1,
                      font=('Microsoft YaHei UI', 9)).pack(
@@ -8405,7 +8405,7 @@ loadDue();
 
         def _save_options(self):
             folder = self.dir_var.get().strip() or os.path.join(
-                os.path.expanduser('~'), 'Downloads')
+                HERE, '视频下载')
             self.app.settings['fetch_dir'] = folder
             self.app.settings['fetch_auto_queue'] = bool(self.auto_var.get())
             self.app.settings['fav_name'] = clean_download_base_name(self.name_var.get())
@@ -8582,7 +8582,7 @@ loadDue();
             if self._busy:
                 return
             folder = self.dir_var.get().strip() or os.path.join(
-                os.path.expanduser('~'), 'Downloads')
+                HERE, '视频下载')
             try:
                 os.makedirs(folder, exist_ok=True)
             except OSError as exc:
@@ -8817,7 +8817,7 @@ loadDue();
                      font=('Microsoft YaHei UI', 9)).pack(side='left')
             self.dir_var = tk.StringVar(value=str(
                 app.settings.get('fetch_dir')
-                or os.path.join(os.path.expanduser('~'), 'Downloads')))
+                or os.path.join(HERE, '视频下载')))
             tk.Entry(line1, textvariable=self.dir_var, width=50, bd=0,
                      highlightbackground=LINE, highlightthickness=1,
                      font=('Microsoft YaHei UI', 9)).pack(side='left', padx=(6, 4), ipady=4)
