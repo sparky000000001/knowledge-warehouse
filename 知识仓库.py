@@ -37,6 +37,7 @@ import calendar
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -4927,6 +4928,7 @@ def main(argv=None):
 def run_gui(db_path):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
+    from tkinter import font as tkfont
 
     background = os.environ.get('KB_BACKGROUND', '') == '1'
     instance_mutex = None
@@ -5179,28 +5181,1414 @@ async function saveNote(){
 }
 loadDue();
 </script></div></body></html>'''
+    # 设计令牌参考 C:\Users\27071\Desktop\LeiBox-main\LeiBox-main\src\app\globals.css
+    UI_FONT = 'Microsoft YaHei UI'
+    BG = '#f4f4f5'
+    CARD = '#ffffff'
+    LINE = '#e4e4e7'
+    MUTED = '#71717a'
+    SUBTLE = '#a1a1aa'
+    INK = '#18181b'
+    ACCENT = '#2563eb'
+    SELECT = '#ececee'
+
+    def _hex_rgb(color):
+        color = str(color or '#000000').lstrip('#')
+        if len(color) == 3:
+            color = ''.join(ch * 2 for ch in color)
+        try:
+            return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+        except Exception:
+            return (0, 0, 0)
+
+
+    def _rgb_hex(rgb):
+        return '#%02x%02x%02x' % tuple(max(0, min(255, int(round(v)))) for v in rgb)
+
+
+    def _mix_color(c1, c2, t):
+        a = _hex_rgb(c1)
+        b = _hex_rgb(c2)
+        t = max(0.0, min(1.0, float(t)))
+        return _rgb_hex(tuple(a[i] + (b[i] - a[i]) * t for i in range(3)))
+
+
+    def _parent_bg(widget):
+        try:
+            return str(widget.cget('bg'))
+        except Exception:
+            return BG
+
+
+    def _rounded_points(x1, y1, x2, y2, r, steps=8):
+        r = max(0.0, min(float(r), (x2 - x1) / 2.0, (y2 - y1) / 2.0))
+        pts = []
+        for cx, cy, start in ((x1 + r, y1 + r, 180), (x2 - r, y1 + r, 270),
+                              (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90)):
+            for i in range(steps + 1):
+                a = math.radians(start + 90.0 * i / steps)
+                pts.extend((cx + r * math.cos(a), cy + r * math.sin(a)))
+        return pts
+
+
+    def _round_rect(canvas, x1, y1, x2, y2, r, **kwargs):
+        return canvas.create_polygon(_rounded_points(x1, y1, x2, y2, r), **kwargs)
+
+
+    class RoundedButton(tk.Canvas):
+        THEMES = {
+            'primary': {'fill': INK, 'hover': '#2f2f35', 'press': '#0f0f10',
+                        'fg': '#fafafa', 'border': INK, 'border_hover': INK,
+                        'dis_fill': '#e4e4e7', 'dis_fg': SUBTLE, 'dis_border': '#e4e4e7'},
+            'secondary': {'fill': CARD, 'hover': '#f4f4f5', 'press': '#e9e9ec',
+                          'fg': INK, 'border': LINE, 'border_hover': '#c9c9cc',
+                          'dis_fill': '#fafafa', 'dis_fg': SUBTLE, 'dis_border': '#ececee'},
+            'ghost': {'fill': None, 'hover': '#e7e7ea', 'press': '#ddddE1',
+                      'fg': '#3f3f46', 'border': None, 'border_hover': None,
+                      'dis_fill': None, 'dis_fg': SUBTLE, 'dis_border': None},
+        }
+
+        def __init__(self, parent, text='', command=None, kind='secondary',
+                     font=None, height=34, padx=14, min_width=0, radius=10,
+                     state='normal'):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, width=10, height=height, bg=self._parent_bg,
+                             highlightthickness=0, bd=0, cursor='hand2', takefocus=1)
+            self._kind = kind
+            self._font = font or (UI_FONT, 9)
+            self._text = str(text or '')
+            self._command = command
+            self._height = int(height)
+            self._padx = int(padx)
+            self._min_width = int(min_width)
+            self._radius = int(radius)
+            self._state = 'disabled' if str(state) == 'disabled' else 'normal'
+            self._hover = False
+            self._pressed = False
+            self._focused = False
+            self._anim_job = None
+            self._fill_anim_from = self._theme_fill(self._target_fill())
+            self._fill_now = self._fill_anim_from
+            self._width = max(self._min_width, 20)
+            self.bind('<Enter>', self._on_enter)
+            self.bind('<Leave>', self._on_leave)
+            self.bind('<ButtonPress-1>', self._on_press)
+            self.bind('<ButtonRelease-1>', self._on_release)
+            self.bind('<Return>', lambda _e: self.invoke())
+            self.bind('<space>', lambda _e: self.invoke())
+            self.bind('<FocusIn>', self._on_focus_in)
+            self.bind('<FocusOut>', self._on_focus_out)
+            self._relayout()
+
+        def _theme(self):
+            return self.THEMES.get(self._kind, self.THEMES['secondary'])
+
+        def _theme_fill(self, color):
+            if color is None:
+                return self._parent_bg
+            return color
+
+        def _target_fill(self):
+            th = self._theme()
+            if self._state == 'disabled':
+                return th['dis_fill']
+            if self._pressed:
+                return th['press']
+            if self._hover:
+                return th['hover']
+            return th['fill']
+
+        def _relayout(self):
+            try:
+                fnt = tkfont.Font(font=self._font)
+                text_w = fnt.measure(self._text)
+            except Exception:
+                text_w = len(self._text) * 12
+            self._width = max(self._min_width, text_w + 2 * self._padx)
+            try:
+                super().configure(width=self._width, height=self._height)
+            except Exception:
+                pass
+            self._redraw()
+
+        def _animate_fill(self):
+            if self._anim_job is not None:
+                try:
+                    self.after_cancel(self._anim_job)
+                except Exception:
+                    pass
+                self._anim_job = None
+            self._fill_anim_from = self._fill_now
+            self._anim_start = time.time()
+            self._anim_to = self._theme_fill(self._target_fill())
+            self._anim_step()
+
+        def _anim_step(self):
+            t = (time.time() - self._anim_start) / 0.14
+            if t >= 1.0:
+                self._fill_now = self._anim_to
+                self._anim_job = None
+            else:
+                eased = 1.0 - (1.0 - t) ** 3
+                self._fill_now = _mix_color(self._fill_anim_from, self._anim_to, eased)
+                self._anim_job = self.after(16, self._anim_step)
+            self._redraw()
+
+        def _redraw(self):
+            try:
+                self.delete('all')
+                th = self._theme()
+                disabled = self._state == 'disabled'
+                w, h = self._width, self._height
+                off = 1 if (self._pressed and not disabled) else 0
+                fill = self._fill_now
+                border = th['dis_border'] if disabled else (
+                    th['border_hover'] if (self._hover and not disabled) else th['border'])
+                border = self._theme_fill(border)
+                _round_rect(self, 0.5, 0.5 + off, w - 0.5, h - 0.5 + off, self._radius,
+                            fill=fill, outline=border, width=1)
+                fg = th['dis_fg'] if disabled else th['fg']
+                self.create_text(w / 2.0, (h - 1) / 2.0 + off, text=self._text, fill=fg,
+                                 font=self._font)
+                if self._focused and not disabled:
+                    _round_rect(self, 1.5, 1.5, w - 1.5, h - 1.5, self._radius - 1,
+                                fill='', outline='#a1a1aa', width=1)
+            except Exception:
+                pass
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            if self._state != 'disabled':
+                self._animate_fill()
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._pressed = False
+            self._animate_fill()
+
+        def _on_press(self, _e=None):
+            if self._state == 'disabled':
+                return
+            self._pressed = True
+            self._animate_fill()
+
+        def _on_release(self, event):
+            if self._state == 'disabled' or not self._pressed:
+                return
+            self._pressed = False
+            inside = (0 <= event.x <= self._width and 0 <= event.y <= self._height)
+            self._hover = bool(inside)
+            self._animate_fill()
+            if inside:
+                self.invoke()
+
+        def _on_focus_in(self, _e=None):
+            self._focused = True
+            self._redraw()
+
+        def _on_focus_out(self, _e=None):
+            self._focused = False
+            self._redraw()
+
+        def invoke(self):
+            if self._state == 'disabled':
+                return None
+            if callable(self._command):
+                return self._command()
+            return None
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            changed = False
+            if 'text' in kw:
+                self._text = str(kw.pop('text') or '')
+                changed = True
+            if 'state' in kw:
+                self._state = 'disabled' if str(kw.pop('state')) == 'disabled' else 'normal'
+                changed = True
+                try:
+                    super().configure(cursor='arrow' if self._state == 'disabled' else 'hand2')
+                except Exception:
+                    pass
+            if 'command' in kw:
+                self._command = kw.pop('command')
+            if changed:
+                self._hover = False
+                self._pressed = False
+                self._fill_now = self._theme_fill(self._target_fill())
+                self._relayout()
+                if kw:
+                    super().configure(**kw)
+                return None
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            return super().configure()
+
+        config = configure
+
+
+    class PillLabel(tk.Canvas):
+        def __init__(self, parent, text='', font=None, height=28, padx=12,
+                     fill=CARD, border=LINE, fg=MUTED):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, width=10, height=height, bg=self._parent_bg,
+                             highlightthickness=0, bd=0)
+            self._font = font or (UI_FONT, 9)
+            self._height = int(height)
+            self._padx = int(padx)
+            self._fill = fill
+            self._border = border
+            self._fg = fg
+            self._text = str(text or '')
+            self._width = 30
+            self.bind('<Configure>', lambda _e: self._redraw())
+            self.set_text(self._text)
+
+        def set_text(self, text):
+            self._text = str(text or '')
+            try:
+                fnt = tkfont.Font(font=self._font)
+                w = fnt.measure(self._text) + 2 * self._padx
+            except Exception:
+                w = len(self._text) * 12 + 2 * self._padx
+            self._width = max(24, w)
+            try:
+                super().configure(width=self._width, height=self._height)
+            except Exception:
+                pass
+            self._redraw()
+
+        def _redraw(self):
+            try:
+                self.delete('all')
+                w = max(self._width, self.winfo_width())
+                h = self._height
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2.0,
+                            fill=self._fill, outline=self._border, width=1)
+                self.create_text(w / 2.0, h / 2.0, text=self._text, fill=self._fg,
+                                 font=self._font)
+            except Exception:
+                pass
+
+
+    class RoundedEntry(tk.Canvas):
+        def __init__(self, parent, textvariable=None, width_chars=30, font=None,
+                     height=32, radius=8):
+            self._parent_bg = _parent_bg(parent)
+            f = font or (UI_FONT, 9)
+            try:
+                w = max(78, tkfont.Font(font=f).measure('0') * int(width_chars) + 20)
+            except Exception:
+                w = int(width_chars) * 9 + 24
+            super().__init__(parent, width=w, height=height, bg=self._parent_bg,
+                             highlightthickness=0, bd=0, cursor='xterm', takefocus=0)
+            self._cw = int(w)
+            self._h = int(height)
+            self._radius = int(radius)
+            self._hover = False
+            self._focused = False
+            self._border_now = LINE
+            self._anim_job = None
+            self.entry = tk.Entry(self, textvariable=textvariable, bd=0, relief='flat',
+                                  highlightthickness=0, bg=CARD, fg=INK,
+                                  insertbackground=INK, font=f,
+                                  selectbackground=INK, selectforeground='#ffffff',
+                                  disabledbackground='#fafafa', disabledforeground=SUBTLE)
+            self._cwin = self.create_window(12, self._h // 2, window=self.entry,
+                                           anchor='w', width=self._cw - 24)
+            self.entry.bind('<FocusIn>', self._on_focus_in, add='+')
+            self.entry.bind('<FocusOut>', self._on_focus_out, add='+')
+            self.bind('<Enter>', self._on_enter)
+            self.bind('<Leave>', self._on_leave)
+            self.bind('<Button-1>', lambda _e: self.entry.focus_set())
+            self.bind('<Configure>', self._on_configure)
+            self._redraw()
+
+        def _on_configure(self, event):
+            try:
+                w = max(20, event.width)
+                self._cw = w
+                self.coords(self._cwin, 12, self._h // 2)
+                self.itemconfigure(self._cwin, width=max(10, w - 24))
+                self._redraw()
+            except Exception:
+                pass
+
+        def _target_border(self):
+            if self._focused:
+                return INK
+            if self._hover:
+                return '#c9c9cc'
+            return LINE
+
+        def _animate_border(self):
+            if self._anim_job is not None:
+                try:
+                    self.after_cancel(self._anim_job)
+                except Exception:
+                    pass
+                self._anim_job = None
+            self._border_from = self._border_now
+            self._border_to = self._target_border()
+            self._border_start = time.time()
+            self._border_step()
+
+        def _border_step(self):
+            t = (time.time() - self._border_start) / 0.14
+            if t >= 1.0:
+                self._border_now = self._border_to
+                self._anim_job = None
+            else:
+                eased = 1.0 - (1.0 - t) ** 3
+                self._border_now = _mix_color(self._border_from, self._border_to, eased)
+                self._anim_job = self.after(16, self._border_step)
+            self._redraw()
+
+        def _redraw(self):
+            try:
+                tk.Canvas.delete(self, 'bg')
+                w = max(self._cw, self.winfo_width()) if self.winfo_width() > 1 else self._cw
+                h = self._h
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self._radius,
+                            fill=CARD, outline=self._border_now, width=1, tags='bg')
+                self.tag_lower('bg')
+            except Exception:
+                pass
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            self._animate_border()
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._animate_border()
+
+        def _on_focus_in(self, _e=None):
+            self._focused = True
+            self._animate_border()
+
+        def _on_focus_out(self, _e=None):
+            self._focused = False
+            self._animate_border()
+
+        def get(self):
+            return self.entry.get()
+
+        def delete(self, first, last=None):
+            return self.entry.delete(first, last)
+
+        def insert(self, index, text):
+            return self.entry.insert(index, text)
+
+        def focus_set(self):
+            return self.entry.focus_set()
+
+        def bind_entry(self, sequence, func, add=None):
+            return self.entry.bind(sequence, func, add)
+
+
+    class _ToggleBase(tk.Canvas):
+        def __init__(self, parent, text, variable, value=None, font=None, command=None):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, width=10, height=26, bg=self._parent_bg,
+                             highlightthickness=0, bd=0, cursor='hand2', takefocus=1)
+            self._text = str(text or '')
+            self._variable = variable
+            self._value = value
+            self._command = command
+            self._font = font or (UI_FONT, 9)
+            self._enabled = True
+            self._hover = False
+            self._anim_job = None
+            try:
+                text_w = tkfont.Font(font=self._font).measure(self._text)
+            except Exception:
+                text_w = len(self._text) * 12
+            self._width = 20 + 8 + text_w + 2
+            super().configure(width=self._width, height=26)
+            try:
+                self._trace_id = variable.trace_add('write', self._on_var_change)
+            except Exception:
+                self._trace_id = None
+            self.bind('<Button-1>', self._on_click)
+            self.bind('<Enter>', self._on_enter)
+            self.bind('<Leave>', self._on_leave)
+            self.bind('<Return>', lambda _e: self._toggle())
+            self.bind('<space>', lambda _e: self._toggle())
+            self._anim_val = 1.0 if self._selected() else 0.0
+            self._redraw()
+
+        def _selected(self):
+            try:
+                val = self._variable.get()
+            except Exception:
+                return False
+            if self._value is not None and not isinstance(self._variable, tk.BooleanVar):
+                return str(val) == str(self._value)
+            return bool(val)
+
+        def _toggle(self):
+            if not self._enabled:
+                return
+            changed = False
+            try:
+                if isinstance(self._variable, tk.BooleanVar):
+                    self._variable.set(not bool(self._variable.get()))
+                else:
+                    self._variable.set(self._value)
+                changed = True
+            except Exception:
+                pass
+            if changed and callable(self._command):
+                try:
+                    self._command()
+                except Exception:
+                    pass
+
+        def _on_click(self, _e=None):
+            self._toggle()
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            self._redraw()
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._redraw()
+
+        def _on_var_change(self, *_args):
+            try:
+                if not self.winfo_exists():
+                    return
+                target = 1.0 if self._selected() else 0.0
+                self._animate_to(target)
+            except Exception:
+                pass
+
+        def _animate_to(self, target):
+            if self._anim_job is not None:
+                try:
+                    self.after_cancel(self._anim_job)
+                except Exception:
+                    pass
+                self._anim_job = None
+            if target == self._anim_val:
+                return
+            self._anim_from = float(self._anim_val or 0.0)
+            self._anim_to = float(target)
+            self._anim_start = time.time()
+            self._anim_step()
+
+        def _anim_step(self):
+            t = (time.time() - self._anim_start) / 0.14
+            if t >= 1.0:
+                self._anim_val = self._anim_to
+                self._anim_job = None
+            else:
+                eased = 1.0 - (1.0 - t) ** 3
+                self._anim_val = self._anim_from + (self._anim_to - self._anim_from) * eased
+                self._anim_job = self.after(16, self._anim_step)
+            self._redraw()
+
+        def _indicator_colors(self):
+            val = max(0.0, min(1.0, float(self._anim_val or 0.0)))
+            if not self._enabled:
+                return '#fafafa', '#e4e4e7', val
+            fill = _mix_color(CARD, INK, val)
+            if val > 0.05:
+                outline = INK
+            elif self._hover:
+                outline = '#a1a1aa'
+            else:
+                outline = '#d4d4d8'
+            return fill, outline, val
+
+        def _redraw(self):
+            try:
+                self.delete('all')
+                cy = 13
+                fill, outline, val = self._indicator_colors()
+                self._draw_indicator(cy, fill, outline, val)
+                fg = INK if self._enabled else SUBTLE
+                self.create_text(26, cy, text=self._text, anchor='w', fill=fg,
+                                 font=self._font)
+            except Exception:
+                pass
+
+        def _draw_indicator(self, cy, fill, outline, val):
+            raise NotImplementedError
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            if 'state' in kw:
+                self._enabled = str(kw.pop('state')) != 'disabled'
+                try:
+                    super().configure(cursor='hand2' if self._enabled else 'arrow')
+                except Exception:
+                    pass
+                self._redraw()
+            if 'text' in kw:
+                self._text = str(kw.pop('text') or '')
+                try:
+                    self._width = 20 + 8 + tkfont.Font(font=self._font).measure(self._text) + 2
+                    super().configure(width=self._width)
+                except Exception:
+                    pass
+                self._redraw()
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            if cnf is None:
+                return None
+            return super().configure()
+
+        config = configure
+
+
+    class ToggleCheck(_ToggleBase):
+        def _draw_indicator(self, cy, fill, outline, val):
+            _round_rect(self, 2, cy - 8, 18, cy + 8, 5, fill=fill, outline=outline, width=1)
+            if val > 0.55:
+                self.create_line(6, cy + 0.5, 9, cy + 3.5, 14, cy - 3,
+                                 fill='#ffffff', width=2, capstyle='round', joinstyle='round')
+
+
+    class ToggleRadio(_ToggleBase):
+        def _draw_indicator(self, cy, fill, outline, val):
+            self.create_oval(2, cy - 8, 18, cy + 8, fill=fill, outline=outline, width=1)
+            if val > 0.55:
+                self.create_oval(8, cy - 2.5, 12, cy + 2.5, fill='#ffffff', outline='')
+
+
+    class RoundedProgress(tk.Canvas):
+        def __init__(self, parent, height=8):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, height=height, width=10, bg=self._parent_bg,
+                             highlightthickness=0, bd=0)
+            self._h = int(height)
+            self._max = 1.0
+            self._value = 0.0
+            self._shown = 0.0
+            self._target = 0.0
+            self._job = None
+            self.bind('<Configure>', lambda _e: self._redraw())
+
+        def _animate(self):
+            if self._job is not None:
+                try:
+                    self.after_cancel(self._job)
+                except Exception:
+                    pass
+                self._job = None
+            self._step()
+
+        def _step(self):
+            diff = self._target - self._shown
+            if abs(diff) < 0.002:
+                self._shown = self._target
+                self._job = None
+                self._redraw()
+                return
+            self._shown += diff * 0.28
+            self._redraw()
+            self._job = self.after(16, self._step)
+
+        def _redraw(self):
+            try:
+                self.delete('all')
+                w = self.winfo_width()
+                if w <= 1:
+                    return
+                h = self._h
+                _round_rect(self, 0, 0, w, h, h / 2.0, fill='#e4e4e7', outline='')
+                if self._shown > 0.001:
+                    fw = max(float(h), w * max(0.0, min(1.0, self._shown)))
+                    _round_rect(self, 0, 0, min(w, fw), h, h / 2.0, fill=INK, outline='')
+            except Exception:
+                pass
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            handled = False
+            if 'maximum' in kw:
+                try:
+                    self._max = max(1e-9, float(kw.pop('maximum')))
+                except Exception:
+                    self._max = 1.0
+                handled = True
+            if 'value' in kw:
+                try:
+                    self._value = float(kw.pop('value'))
+                except Exception:
+                    self._value = 0.0
+                handled = True
+            if 'mode' in kw:
+                kw.pop('mode')
+            if handled:
+                self._target = max(0.0, min(1.0, self._value / self._max))
+                self._animate()
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            if handled:
+                return None
+            return super().configure()
+
+        config = configure
+
+
+    class RoundedPanel(tk.Canvas):
+        def __init__(self, parent, padx=1, pady=1, radius=12, fill=CARD,
+                     border=LINE, height=240):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, bg=self._parent_bg, highlightthickness=0,
+                             bd=0, height=height)
+            self._padx = int(padx)
+            self._pady = int(pady)
+            self._radius = int(radius)
+            self._fill = fill
+            self._border = border
+            self.body = tk.Frame(self, bg=fill)
+            self._win = self.create_window(self._padx, self._pady, anchor='nw',
+                                           window=self.body)
+            self.bind('<Configure>', self._redraw)
+
+        def set_border(self, color):
+            if color == getattr(self, '_border', None):
+                return
+            self._border = color
+            self._redraw()
+
+        def _redraw(self, _event=None):
+            try:
+                w = self.winfo_width()
+                h = self.winfo_height()
+                if w <= 1 or h <= 1:
+                    return
+                self.delete('bg')
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self._radius,
+                            fill=self._fill, outline=self._border, width=1, tags='bg')
+                self.tag_lower('bg')
+                self.coords(self._win, self._padx, self._pady)
+                self.itemconfigure(self._win, width=max(1, w - 2 * self._padx),
+                                   height=max(1, h - 2 * self._pady))
+            except Exception:
+                pass
+
+
+    class RoundedCard(tk.Canvas):
+        def __init__(self, parent, padx=16, pady=14, radius=12, fill=CARD, border=LINE):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, bg=self._parent_bg, highlightthickness=0,
+                             bd=0, height=1)
+            self._padx = int(padx)
+            self._pady = int(pady)
+            self._radius = int(radius)
+            self._fill = fill
+            self._border = border
+            self.body = tk.Frame(self, bg=fill)
+            self._win = self.create_window(self._padx, self._pady, anchor='nw',
+                                           window=self.body)
+            self.bind('<Configure>', self._on_canvas_configure)
+            self.body.bind('<Configure>', self._on_body_configure)
+            self.after_idle(self._sync_height)
+
+        def _on_body_configure(self, _event=None):
+            self._sync_height()
+
+        def _on_canvas_configure(self, _event=None):
+            self._redraw()
+
+        def _sync_height(self):
+            try:
+                h = max(1, self.body.winfo_reqheight() + 2 * self._pady)
+                if int(float(self.cget('height'))) != h:
+                    super().configure(height=h)
+                self._redraw()
+            except Exception:
+                pass
+
+        def _redraw(self, _event=None):
+            try:
+                w = self.winfo_width()
+                h = self.winfo_height()
+                if w <= 1 or h <= 1:
+                    return
+                self.delete('bg')
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self._radius,
+                            fill=self._fill, outline=self._border, width=1, tags='bg')
+                self.tag_lower('bg')
+                self.coords(self._win, self._padx, self._pady)
+                self.itemconfigure(self._win, width=max(1, w - 2 * self._padx),
+                                   height=max(1, h - 2 * self._pady))
+            except Exception:
+                pass
+
+
+    class RoundedSelect(tk.Canvas):
+        def __init__(self, parent, textvariable, values=(), width_chars=9, font=None,
+                     height=32, radius=8):
+            self._parent_bg = _parent_bg(parent)
+            self._font = font or (UI_FONT, 9)
+            self._var = textvariable
+            self._values = [str(v) for v in values]
+            self._width_chars = int(width_chars)
+            self._height = int(height)
+            self._radius = int(radius)
+            self._enabled = True
+            self._hover = False
+            self._focused = False
+            self._callbacks = {}
+            self._border_now = LINE
+            self._anim_job = None
+            self._cw = 100
+            super().__init__(parent, width=self._cw, height=self._height,
+                             bg=self._parent_bg, highlightthickness=0, bd=0,
+                             cursor='hand2', takefocus=1)
+            self._relayout()
+            if textvariable is not None:
+                try:
+                    textvariable.trace_add('write', self._on_var_change)
+                except Exception:
+                    pass
+            super().bind('<Enter>', self._on_enter)
+            super().bind('<Leave>', self._on_leave)
+            super().bind('<Button-1>', self._on_click)
+            super().bind('<Return>', self._open_menu)
+            super().bind('<space>', self._open_menu)
+            super().bind('<FocusIn>', self._on_focus_in)
+            super().bind('<FocusOut>', self._on_focus_out)
+
+        def bind(self, sequence=None, func=None, add=None):
+            if sequence == '<<ComboboxSelected>>':
+                if func is not None:
+                    self._callbacks.setdefault(sequence, []).append(func)
+                return ''
+            return super().bind(sequence, func, add)
+
+        def _relayout(self):
+            try:
+                fnt = tkfont.Font(font=self._font)
+                cur = str(self._var.get()) if self._var is not None else ''
+                widths = [fnt.measure(str(v)) for v in self._values + [cur]]
+                tw = max(widths) if widths else 0
+                tw = max(tw, fnt.measure('0') * self._width_chars)
+            except Exception:
+                tw = self._width_chars * 9
+            self._cw = max(72, tw + 38)
+            try:
+                super().configure(width=self._cw, height=self._height)
+            except Exception:
+                pass
+            self._redraw()
+
+        def _target_border(self):
+            if self._focused:
+                return INK
+            if self._hover:
+                return '#c9c9cc'
+            return LINE
+
+        def _animate_border(self):
+            if self._anim_job is not None:
+                try:
+                    self.after_cancel(self._anim_job)
+                except Exception:
+                    pass
+                self._anim_job = None
+            self._border_from = self._border_now
+            self._border_to = self._target_border()
+            self._border_start = time.time()
+            self._border_step()
+
+        def _border_step(self):
+            t = (time.time() - self._border_start) / 0.14
+            if t >= 1.0:
+                self._border_now = self._border_to
+                self._anim_job = None
+            else:
+                eased = 1.0 - (1.0 - t) ** 3
+                self._border_now = _mix_color(self._border_from, self._border_to, eased)
+                self._anim_job = self.after(16, self._border_step)
+            self._redraw()
+
+        def _redraw(self):
+            try:
+                self.delete('all')
+                w, h = self._cw, self._height
+                fill = CARD if self._enabled else '#fafafa'
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self._radius,
+                            fill=fill, outline=self._border_now, width=1)
+                text = str(self._var.get()) if self._var is not None else ''
+                self.create_text(12, h / 2.0, text=text, anchor='w',
+                                 fill=INK if self._enabled else SUBTLE,
+                                 font=self._font)
+                ch = MUTED if self._enabled else '#d4d4d8'
+                cy = h / 2.0
+                self.create_line(w - 21, cy - 3, w - 15, cy + 3, w - 9, cy - 3,
+                                 fill=ch, width=1.6, capstyle='round', joinstyle='round')
+            except Exception:
+                pass
+
+        def _on_var_change(self, *_args):
+            self._redraw()
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            if self._enabled:
+                self._animate_border()
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._animate_border()
+
+        def _on_focus_in(self, _e=None):
+            self._focused = True
+            self._animate_border()
+
+        def _on_focus_out(self, _e=None):
+            self._focused = False
+            self._animate_border()
+
+        def _on_click(self, _e=None):
+            self._open_menu()
+
+        def _open_menu(self, _event=None):
+            if not self._enabled:
+                return 'break'
+            try:
+                self.focus_set()
+                menu = tk.Menu(self, tearoff=0, bg=CARD, fg=INK,
+                               activebackground='#f4f4f5', activeforeground=INK,
+                               bd=0, relief='flat', font=self._font)
+                for value in self._values:
+                    menu.add_radiobutton(label=value, variable=self._var,
+                                         value=value,
+                                         command=lambda v=value: self._picked(v))
+                self._popup = menu
+                menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self._height + 2)
+            except Exception:
+                pass
+            return 'break'
+
+        def _picked(self, value):
+            try:
+                if self._var is not None:
+                    self._var.set(str(value))
+            except Exception:
+                pass
+            self._redraw()
+            event = type('Event', (), {'widget': self, 'x': 0, 'y': 0})()
+            for fn in self._callbacks.get('<<ComboboxSelected>>', []):
+                try:
+                    fn(event)
+                except Exception:
+                    pass
+
+        def get(self):
+            return self._var.get() if self._var is not None else ''
+
+        def set(self, value):
+            if self._var is not None:
+                self._var.set(str(value))
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            changed = False
+            if 'values' in kw:
+                self._values = [str(v) for v in (kw.pop('values') or [])]
+                changed = True
+            if 'state' in kw:
+                self._enabled = str(kw.pop('state')) != 'disabled'
+                try:
+                    super().configure(cursor='hand2' if self._enabled else 'arrow')
+                except Exception:
+                    pass
+                changed = True
+            if changed:
+                self._relayout()
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            if cnf is None:
+                return None
+            return super().configure()
+
+        config = configure
+
+
+    class RoundedNumber(tk.Canvas):
+        def __init__(self, parent, textvariable, from_=0, to=100, width_chars=5,
+                     font=None, height=32, radius=8):
+            self._parent_bg = _parent_bg(parent)
+            self._font = font or (UI_FONT, 9)
+            self._var = textvariable
+            self._min = from_
+            self._max = to
+            self._height = int(height)
+            self._radius = int(radius)
+            self._enabled = True
+            self._hover = False
+            self._focused = False
+            self._border_now = LINE
+            self._anim_job = None
+            try:
+                w = max(72, tkfont.Font(font=self._font).measure('0') * int(width_chars) + 48)
+            except Exception:
+                w = int(width_chars) * 9 + 48
+            self._cw = int(w)
+            super().__init__(parent, width=self._cw, height=self._height,
+                             bg=self._parent_bg, highlightthickness=0, bd=0,
+                             cursor='xterm', takefocus=0)
+            self.entry = tk.Entry(self, textvariable=textvariable, bd=0, relief='flat',
+                                  highlightthickness=0, bg=CARD, fg=INK,
+                                  insertbackground=INK, font=self._font,
+                                  selectbackground=INK, selectforeground='#ffffff',
+                                  disabledbackground='#fafafa', disabledforeground=SUBTLE)
+            self._cwin = self.create_window(10, self._height // 2, window=self.entry,
+                                            anchor='w', width=self._cw - 10 - 24)
+            self.entry.bind('<FocusIn>', self._on_focus_in, add='+')
+            self.entry.bind('<FocusOut>', self._on_focus_out, add='+')
+            super().bind('<Enter>', self._on_enter)
+            super().bind('<Leave>', self._on_leave)
+            super().bind('<Button-1>', self._on_click)
+            super().bind('<Motion>', self._on_motion)
+            super().bind('<Button-4>', lambda _e: self._bump(1))
+            super().bind('<Button-5>', lambda _e: self._bump(-1))
+            self._redraw()
+
+        def _target_border(self):
+            if self._focused:
+                return INK
+            if self._hover:
+                return '#c9c9cc'
+            return LINE
+
+        def _animate_border(self):
+            if self._anim_job is not None:
+                try:
+                    self.after_cancel(self._anim_job)
+                except Exception:
+                    pass
+                self._anim_job = None
+            self._border_from = self._border_now
+            self._border_to = self._target_border()
+            self._border_start = time.time()
+            self._border_step()
+
+        def _border_step(self):
+            t = (time.time() - self._border_start) / 0.14
+            if t >= 1.0:
+                self._border_now = self._border_to
+                self._anim_job = None
+            else:
+                eased = 1.0 - (1.0 - t) ** 3
+                self._border_now = _mix_color(self._border_from, self._border_to, eased)
+                self._anim_job = self.after(16, self._border_step)
+            self._redraw()
+
+        def _redraw(self):
+            try:
+                self.delete('shape')
+                w, h = self._cw, self._height
+                fill = CARD if self._enabled else '#fafafa'
+                _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, self._radius,
+                            fill=fill, outline=self._border_now, width=1, tags='shape')
+                x0 = w - 24
+                self.create_line(x0, 6, x0, h - 6, fill='#ececee', width=1, tags='shape')
+                ch = MUTED if self._enabled else '#d4d4d8'
+                mid = h / 2.0
+                self.create_line(w - 19, mid - 2, w - 13, mid - 8, w - 7, mid - 2,
+                                 fill=ch, width=1.6, capstyle='round', joinstyle='round',
+                                 tags='shape')
+                self.create_line(w - 19, mid + 2, w - 13, mid + 8, w - 7, mid + 2,
+                                 fill=ch, width=1.6, capstyle='round', joinstyle='round',
+                                 tags='shape')
+                self.tag_lower('shape')
+            except Exception:
+                pass
+
+        def _on_motion(self, event):
+            try:
+                super().configure(cursor='hand2' if (self._enabled and event.x >= self._cw - 26) else 'xterm')
+            except Exception:
+                pass
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            if self._enabled:
+                self._animate_border()
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._animate_border()
+
+        def _on_focus_in(self, _e=None):
+            self._focused = True
+            self._animate_border()
+
+        def _on_focus_out(self, _e=None):
+            self._focused = False
+            self._animate_border()
+
+        def _on_click(self, event):
+            if event.x >= self._cw - 26:
+                self._bump(1 if event.y < self._height / 2.0 else -1)
+            else:
+                self.entry.focus_set()
+
+        def _bump(self, delta):
+            if not self._enabled:
+                return
+            try:
+                cur = int(float(str(self._var.get()).strip() or 0))
+            except Exception:
+                cur = self._min
+            try:
+                val = max(self._min, min(self._max, int(cur) + int(delta)))
+                self._var.set(str(val))
+            except Exception:
+                pass
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            changed = False
+            if 'state' in kw:
+                self._enabled = str(kw.pop('state')) != 'disabled'
+                try:
+                    self.entry.configure(state='normal' if self._enabled else 'disabled')
+                    super().configure(cursor='xterm' if self._enabled else 'arrow')
+                except Exception:
+                    pass
+                changed = True
+            if changed:
+                self._redraw()
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            if cnf is None:
+                return None
+            return super().configure()
+
+        config = configure
+
+
+    class RoundedComboEntry(RoundedEntry):
+        """可输入的圆角组合框：右侧箭头展开常用值，也支持直接输入关键词。"""
+
+        def __init__(self, parent, textvariable=None, values=(), width_chars=28,
+                     font=None, height=32, radius=8):
+            self._combo_var = textvariable
+            self._values = [str(v) for v in values]
+            self._callbacks = {}
+            self._font = font or (UI_FONT, 9)
+            self._reserve_right = 30
+            super().__init__(parent, textvariable=textvariable, width_chars=width_chars,
+                             font=font, height=height, radius=radius)
+            self._fit_entry()
+            self.entry.bind('<Return>', self._on_entry_return, add='+')
+            self.entry.bind('<Down>', self._on_entry_down, add='+')
+            self.entry.bind('<KeyRelease>', self._on_entry_key, add='+')
+            super().bind('<Button-1>', self._on_canvas_click)
+            super().bind('<Motion>', self._on_canvas_motion)
+            self._redraw()
+
+        def bind(self, sequence=None, func=None, add=None):
+            if sequence in ('<<ComboboxSelected>>', '<Return>'):
+                if func is not None:
+                    self._callbacks.setdefault(sequence, []).append(func)
+                return ''
+            return super().bind(sequence, func, add)
+
+        def _fit_entry(self):
+            try:
+                w = max(self._cw, self.winfo_width()) if self.winfo_width() > 1 else self._cw
+                self.itemconfigure(self._cwin, width=max(10, w - 24 - self._reserve_right))
+            except Exception:
+                pass
+
+        def _on_configure(self, event):
+            super()._on_configure(event)
+            self._fit_entry()
+
+        def _redraw(self):
+            super()._redraw()
+            try:
+                self.delete('chev')
+                w = max(self._cw, self.winfo_width()) if self.winfo_width() > 1 else self._cw
+                cy = self._h / 2.0
+                self.create_line(w - 21, cy - 3, w - 15, cy + 3, w - 9, cy - 3,
+                                 fill=MUTED, width=1.6, capstyle='round',
+                                 joinstyle='round', tags='chev')
+            except Exception:
+                pass
+
+        def _emit(self, sequence):
+            event = type('Event', (), {'widget': self, 'x': 0, 'y': 0})()
+            for fn in self._callbacks.get(sequence, []):
+                try:
+                    fn(event)
+                except Exception:
+                    pass
+
+        def _on_entry_return(self, _event=None):
+            self._emit('<Return>')
+
+        def _on_entry_down(self, _event=None):
+            self._open_menu()
+            return 'break'
+
+        def _on_entry_key(self, event):
+            if getattr(event, 'keysym', '') in ('Down',):
+                return 'break'
+            return None
+
+        def _on_canvas_motion(self, event):
+            try:
+                over = event.x >= self._cw - self._reserve_right
+                super().configure(cursor='hand2' if over else 'xterm')
+            except Exception:
+                pass
+
+        def _on_canvas_click(self, event):
+            if event.x >= self._cw - self._reserve_right:
+                self._open_menu()
+            else:
+                self.entry.focus_set()
+
+        def _open_menu(self):
+            try:
+                self.entry.focus_set()
+                menu = tk.Menu(self, tearoff=0, bg=CARD, fg=INK,
+                               activebackground='#f4f4f5', activeforeground=INK,
+                               bd=0, relief='flat', font=self._font)
+                if not self._values:
+                    menu.add_command(label='（暂无可选来源）', state='disabled')
+                for value in self._values:
+                    menu.add_command(label=value,
+                                     command=lambda v=value: self._pick(v))
+                self._popup = menu
+                menu.tk_popup(self.winfo_rootx() + self._cw - 20,
+                              self.winfo_rooty() + self._h + 2)
+            except Exception:
+                pass
+
+        def _pick(self, value):
+            try:
+                if self._combo_var is not None:
+                    self._combo_var.set(str(value))
+            except Exception:
+                pass
+            self._emit('<<ComboboxSelected>>')
+
+        def configure(self, cnf=None, **kw):
+            if isinstance(cnf, dict):
+                kw = dict(cnf, **kw)
+                cnf = None
+            if 'values' in kw:
+                self._values = [str(v) for v in (kw.pop('values') or [])]
+            if cnf is not None and not kw:
+                return super().configure(cnf)
+            if kw:
+                return super().configure(**kw)
+            return super().configure()
+
+        config = configure
+
+
+    class IndexTab(tk.Canvas):
+        """仓库底部的分类索引贴：悬停轻浮、暖色描边过渡、按下位移。"""
+
+        def __init__(self, parent, name, count, command, width=150, height=54):
+            self._parent_bg = _parent_bg(parent)
+            super().__init__(parent, width=width, height=height, bg=self._parent_bg,
+                             highlightthickness=0, bd=0, cursor='hand2', takefocus=1)
+            self._name = str(name)
+            self._count = str(count)
+            self._command = command
+            self._cw = int(width)
+            self._ch = int(height)
+            self._hover = False
+            self._pressed = False
+            self._focused = False
+            self._t = 0.0
+            self._job = None
+            self._from = 0.0
+            self._to = 0.0
+            self._start = 0.0
+            self.bind('<Enter>', self._on_enter)
+            self.bind('<Leave>', self._on_leave)
+            self.bind('<ButtonPress-1>', self._on_press)
+            self.bind('<ButtonRelease-1>', self._on_release)
+            self.bind('<Return>', lambda _e: self.invoke())
+            self.bind('<space>', lambda _e: self.invoke())
+            self.bind('<FocusIn>', self._on_focus_in)
+            self.bind('<FocusOut>', self._on_focus_out)
+            self._draw()
+
+        def _animate(self, target):
+            if self._job is not None:
+                try:
+                    self.after_cancel(self._job)
+                except Exception:
+                    pass
+                self._job = None
+            if abs(target - self._t) < 0.001:
+                return
+            self._from = self._t
+            self._to = target
+            self._start = time.time()
+            self._step()
+
+        def _step(self):
+            t = (time.time() - self._start) / 0.16
+            if t >= 1.0:
+                self._t = self._to
+                self._job = None
+            else:
+                e = 1.0 - (1.0 - t) ** 3
+                self._t = self._from + (self._to - self._from) * e
+                self._job = self.after(16, self._step)
+            self._draw()
+
+        def _draw(self):
+            try:
+                self.delete('all')
+                w, h = self._cw, self._ch
+                off = 1 if self._pressed else 0
+                fill = _mix_color(CARD, '#fff9ec', self._t)
+                border = '#18181b' if self._focused else _mix_color(LINE, '#d9c08a', self._t)
+                _round_rect(self, 0.5, 0.5 + off, w - 0.5, h - 0.5 + off, 14,
+                            fill=fill, outline=border, width=1)
+                self.create_text(w / 2.0, h / 2.0 - 7 + off, text=self._name,
+                                 fill=INK if self._t > 0.15 else '#3f3f46',
+                                 font=(UI_FONT, 10))
+                self.create_text(w / 2.0, h - 14 + off, text=self._count,
+                                 fill=MUTED, font=(UI_FONT, 8))
+            except Exception:
+                pass
+
+        def _on_enter(self, _e=None):
+            self._hover = True
+            self._animate(1.0)
+
+        def _on_leave(self, _e=None):
+            self._hover = False
+            self._pressed = False
+            self._animate(0.0)
+
+        def _on_press(self, _e=None):
+            self._pressed = True
+            self._draw()
+
+        def _on_release(self, event):
+            self._pressed = False
+            inside = (0 <= event.x <= self._cw and 0 <= event.y <= self._ch)
+            self._hover = bool(inside)
+            self._draw()
+            if inside:
+                self.invoke()
+
+        def _on_focus_in(self, _e=None):
+            self._focused = True
+            self._draw()
+
+        def _on_focus_out(self, _e=None):
+            self._focused = False
+            self._draw()
+
+        def invoke(self):
+            if callable(self._command):
+                return self._command()
+            return None
+
+
     def make_page_tab(parent, active, command):
         canvas = tk.Canvas(parent, width=96, height=96, bg=BG,
                            highlightthickness=0, bd=0, cursor='hand2')
         canvas.place(x=0, y=0)
         canvas.tk.call('lower', canvas._w)
         radius = 76
-        fill = '#fff1cf' if active else BG
-        edge = '#b99b55' if active else '#9e9e9e'
-        dash = None if active else (5, 4)
-        canvas.create_arc(-radius, -radius, radius, radius, start=270, extent=90,
-                          style='pieslice', fill=fill, outline='')
-        canvas.create_arc(-radius, -radius, radius, radius, start=270, extent=90,
-                          style='arc', outline=edge,
-                          width=2 if active else 1, dash=dash)
-        canvas.bind('<Button-1>', lambda _e: command())
-        return canvas
+        base_fill = '#fff1cf' if active else BG
+        hover_fill = '#fff8e6' if active else '#efece2'
+        edge_base = '#b99b55' if active else '#9e9e9e'
+        state = {'hover': False, 't': 0.0, 'job': None,
+                 'from': 0.0, 'to': 0.0, 'start': 0.0}
 
-    BG = '#ffffff'
-    CARD = '#ffffff'
-    LINE = '#dcdcdc'
-    MUTED = '#777777'
-    ACCENT = '#1a73e8'
+        def draw():
+            canvas.delete('all')
+            t = state['t']
+            fill = _mix_color(base_fill, hover_fill, t)
+            edge = _mix_color(edge_base, '#b99b55', t)
+            canvas.create_arc(-radius, -radius, radius, radius, start=270,
+                              extent=90, style='pieslice', fill=fill, outline='')
+            dash = None if active else (5, 4)
+            canvas.create_arc(-radius, -radius, radius, radius, start=270,
+                              extent=90, style='arc', outline=edge,
+                              width=2 if active else 1, dash=dash)
+            if t > 0.01:
+                canvas.create_arc(-radius + 4, -radius + 4, radius - 4,
+                                  radius - 4, start=270, extent=90,
+                                  style='arc', outline=_mix_color(BG, '#fff1cf', t * 0.55),
+                                  width=1)
+
+        def step():
+            t = (time.time() - state['start']) / 0.16
+            if t >= 1.0:
+                state['t'] = state['to']
+                state['job'] = None
+            else:
+                e = 1.0 - (1.0 - t) ** 3
+                state['t'] = state['from'] + (state['to'] - state['from']) * e
+                state['job'] = canvas.after(16, step)
+            draw()
+
+        def animate(target):
+            if state['job'] is not None:
+                try:
+                    canvas.after_cancel(state['job'])
+                except Exception:
+                    pass
+                state['job'] = None
+            if abs(target - state['t']) < 0.001:
+                return
+            state['from'] = state['t']
+            state['to'] = target
+            state['start'] = time.time()
+            step()
+
+        def on_enter(_e=None):
+            state['hover'] = True
+            animate(1.0)
+
+        def on_leave(_e=None):
+            state['hover'] = False
+            animate(0.0)
+
+        def on_click(_e=None):
+            command()
+
+        canvas.bind('<Enter>', on_enter)
+        canvas.bind('<Leave>', on_leave)
+        canvas.bind('<Button-1>', on_click)
+        draw()
+        return canvas
 
     class App:
         def __init__(self, root):
@@ -5226,13 +6614,11 @@ loadDue();
                 pass
             root.minsize(980, 620)
             try:
-                style = ttk.Style()
-                style.configure('.', font=style_font)
-                style.configure('TFrame', background=BG)
-                style.configure('TLabel', background=BG)
-                style.configure('TCheckbutton', background=BG)
-                style.configure('Treeview', rowheight=28)
-                style.configure('TEntry', padding=6)
+                tkfont.nametofont('TkDefaultFont').configure(family=UI_FONT, size=9)
+            except Exception:
+                pass
+            try:
+                self._setup_styles(ttk.Style())
             except tk.TclError:
                 pass
 
@@ -5251,10 +6637,10 @@ loadDue();
 
 
             bar = tk.Frame(root, bg=BG)
-            bar.grid(row=1, column=0, sticky='ew', padx=16, pady=(0, 6))
+            bar.grid(row=1, column=0, sticky='ew', padx=22, pady=(0, 8))
             self.status_var = tk.StringVar(value='')
             tk.Label(bar, textvariable=self.status_var, bg=BG, fg=MUTED,
-                     font=('Microsoft YaHei UI', 9)).pack(side='left')
+                     font=(UI_FONT, 9)).pack(side='left')
 
             self.current_page = None
             self._really_quit = False
@@ -5280,6 +6666,75 @@ loadDue();
             root.protocol('WM_DELETE_WINDOW', self.on_close)
             self.index.build_async()
             root.after(900, self.ask.refresh_models)
+
+        def _setup_styles(self, style):
+            try:
+                style.theme_use('clam')
+            except tk.TclError:
+                pass
+            style.configure('.', font=(UI_FONT, 10), background=BG, foreground=INK)
+            style.configure('TFrame', background=BG)
+            style.configure('TLabel', background=BG, foreground=INK)
+            style.configure('TCheckbutton', background=BG, foreground=INK,
+                            font=(UI_FONT, 9))
+            style.map('TCheckbutton', background=[('active', BG)])
+            style.configure('TRadiobutton', background=BG, foreground=INK,
+                            font=(UI_FONT, 9))
+            style.configure('TButton', padding=(10, 5), relief='flat', background=CARD,
+                            foreground=INK, bordercolor=LINE, lightcolor=CARD,
+                            darkcolor=CARD, focuscolor=BG)
+            style.map('TButton',
+                      background=[('active', '#f4f4f5'), ('pressed', '#e9e9ec'),
+                                  ('disabled', '#fafafa')],
+                      foreground=[('disabled', SUBTLE)],
+                      bordercolor=[('focus', INK)])
+            style.configure('TEntry', fieldbackground=CARD, foreground=INK,
+                            bordercolor=LINE, lightcolor=CARD, darkcolor=CARD,
+                            padding=6, insertcolor=INK)
+            style.map('TEntry', bordercolor=[('focus', INK)],
+                      lightcolor=[('focus', INK)], darkcolor=[('focus', INK)])
+            style.configure('TCombobox', fieldbackground=CARD, background=CARD,
+                            foreground=INK, arrowcolor=MUTED, bordercolor=LINE,
+                            lightcolor=CARD, darkcolor=CARD, padding=(8, 5),
+                            relief='flat', arrowsize=11)
+            style.map('TCombobox',
+                      fieldbackground=[('readonly', CARD), ('disabled', '#f4f4f5')],
+                      foreground=[('readonly', INK), ('disabled', SUBTLE)],
+                      selectbackground=[('readonly', CARD)],
+                      selectforeground=[('readonly', INK)],
+                      bordercolor=[('focus', INK), ('hover', '#c9c9cc')],
+                      lightcolor=[('focus', INK)], darkcolor=[('focus', INK)],
+                      background=[('readonly', CARD), ('active', '#f4f4f5')],
+                      arrowcolor=[('disabled', SUBTLE), ('active', INK)])
+            style.configure('TSpinbox', fieldbackground=CARD, background=CARD,
+                            foreground=INK, arrowcolor=MUTED, bordercolor=LINE,
+                            lightcolor=CARD, darkcolor=CARD, padding=(8, 5),
+                            arrowsize=10, insertcolor=INK)
+            style.map('TSpinbox',
+                      fieldbackground=[('disabled', '#f4f4f5')],
+                      foreground=[('disabled', SUBTLE)],
+                      bordercolor=[('focus', INK)],
+                      lightcolor=[('focus', INK)], darkcolor=[('focus', INK)],
+                      background=[('active', '#f4f4f5')],
+                      arrowcolor=[('disabled', '#d4d4d8'), ('active', INK)])
+            style.configure('Treeview', background=CARD, fieldbackground=CARD,
+                            foreground=INK, rowheight=34, borderwidth=0,
+                            relief='flat', font=(UI_FONT, 10), padding=(8, 4))
+            style.map('Treeview', background=[('selected', SELECT)],
+                      foreground=[('selected', INK)])
+            style.configure('Treeview.Heading', background=CARD, foreground=MUTED,
+                            relief='flat', borderwidth=0, padding=(8, 8),
+                            font=(UI_FONT, 9, 'bold'))
+            style.map('Treeview.Heading', background=[('active', '#fafafa')],
+                      foreground=[('active', INK)])
+            for orient in ('Vertical', 'Horizontal'):
+                style.configure(orient + '.TScrollbar', background='#d4d4d8',
+                                troughcolor=CARD, bordercolor=CARD,
+                                darkcolor='#d4d4d8', lightcolor='#d4d4d8',
+                                arrowcolor=CARD, arrowsize=0, relief='flat',
+                                borderwidth=0)
+                style.map(orient + '.TScrollbar',
+                          background=[('active', '#a1a1aa'), ('pressed', '#71717a')])
 
         def _resume_video_queue(self):
             """上次退出时队列里还有没跑完的视频：自动重开队列并接着分析。"""
@@ -5850,132 +7305,136 @@ loadDue();
 
             _api0 = ai_config(self.app.settings)
             self.online_var = tk.BooleanVar(value=bool(_api0))
-            self.online_check = ttk.Checkbutton(self, text='是否联网',
-                                                variable=self.online_var,
-                                                command=self._on_online_toggle)
-            self.online_check.place(relx=1.0, x=-24, y=16, anchor='ne')
-            self.api_link = tk.Button(self, text='API 设置', relief='flat', bd=0, bg=BG,
-                                      fg='#9a9a9a', font=('Microsoft YaHei UI', 9),
-                                      cursor='hand2', command=lambda: ApiDialog(self.app))
-            self.api_link.place(relx=1.0, x=-24, y=46, anchor='ne')
-            self.assign_link = tk.Button(self, text='模型分配', relief='flat', bd=0, bg=BG,
-                                         fg='#9a9a9a', font=('Microsoft YaHei UI', 9),
-                                         cursor='hand2',
-                                         command=lambda: ModelAssignDialog(self.app))
-            self.assign_link.place(relx=1.0, x=-24, y=76, anchor='ne')
-            self.web_link = tk.Button(self, text='手机访问', relief='flat', bd=0, bg=BG,
-                                      fg='#9a9a9a', font=('Microsoft YaHei UI', 9),
-                                      cursor='hand2',
-                                      command=lambda: self.app.show_web_info())
-            self.web_link.place(relx=1.0, x=-24, y=106, anchor='ne')
-            self.remote_link = tk.Button(self, text='远程访问', relief='flat', bd=0,
-                                         bg=BG, fg='#9a9a9a',
-                                         font=('Microsoft YaHei UI', 9),
-                                         cursor='hand2',
-                                         command=lambda: self.app._start_tunnel())
-            self.remote_link.place(relx=1.0, x=-24, y=136, anchor='ne')
-            self.sleep_link = tk.Button(self, text='休眠', relief='flat', bd=0,
-                                        bg=BG, fg='#9a9a9a',
-                                        font=('Microsoft YaHei UI', 9),
-                                        cursor='hand2',
-                                        command=lambda: SleepDialog(self.app))
-            self.sleep_link.place(relx=1.0, x=-24, y=166, anchor='ne')
+            self.online_check = ToggleCheck(
+                self, '是否联网', self.online_var,
+                font=(UI_FONT, 9), command=self._on_online_toggle)
+            self.online_check.place(relx=1.0, x=-26, y=16, anchor='ne')
+            link_font = (UI_FONT, 9)
+            self.api_link = RoundedButton(
+                self, 'API 设置', command=lambda: ApiDialog(self.app),
+                kind='ghost', height=28, padx=10, font=link_font)
+            self.api_link.place(relx=1.0, x=-26, y=48, anchor='ne')
+            self.assign_link = RoundedButton(
+                self, '模型分配', command=lambda: ModelAssignDialog(self.app),
+                kind='ghost', height=28, padx=10, font=link_font)
+            self.assign_link.place(relx=1.0, x=-26, y=76, anchor='ne')
+            self.web_link = RoundedButton(
+                self, '手机访问', command=lambda: self.app.show_web_info(),
+                kind='ghost', height=28, padx=10, font=link_font)
+            self.web_link.place(relx=1.0, x=-26, y=104, anchor='ne')
+            self.remote_link = RoundedButton(
+                self, '远程访问', command=lambda: self.app._start_tunnel(),
+                kind='ghost', height=28, padx=10, font=link_font)
+            self.remote_link.place(relx=1.0, x=-26, y=132, anchor='ne')
+            self.sleep_link = RoundedButton(
+                self, '休眠', command=lambda: SleepDialog(self.app),
+                kind='ghost', height=28, padx=10, font=link_font)
+            self.sleep_link.place(relx=1.0, x=-26, y=160, anchor='ne')
 
             body = tk.Frame(self, bg=BG)
             body.grid(row=1, column=0, sticky='nsew', padx=90, pady=(34, 0))
             body.columnconfigure(0, weight=1)
 
-            input_box = tk.Frame(body, bg=CARD, highlightbackground='#bdbdbd',
-                                 highlightthickness=1)
-            input_box.grid(row=0, column=0, sticky='ew')
-            input_box.rowconfigure(0, weight=1)
-            input_box.columnconfigure(0, weight=1)
+            self.input_box = RoundedPanel(body, padx=1, pady=1, radius=14, height=150)
+            self.input_box.grid(row=0, column=0, sticky='ew')
+            inner = self.input_box.body
+            inner.rowconfigure(0, weight=1)
+            inner.columnconfigure(0, weight=1)
             self.input_text = tk.Text(
-                input_box, height=5, width=1, wrap='word', bd=0, highlightthickness=0,
-                bg=CARD, fg='#222222', insertbackground='#222222',
-                font=('Microsoft YaHei UI', 15), padx=16, pady=12)
+                inner, height=5, width=1, wrap='word', bd=0, highlightthickness=0,
+                bg=CARD, fg=INK, insertbackground=INK,
+                selectbackground=INK, selectforeground='#ffffff',
+                font=(UI_FONT, 15), padx=18, pady=14, spacing1=2, spacing3=2)
             self.input_text.grid(row=0, column=0, sticky='nsew')
             self.input_text.bind('<Return>', self._on_return)
             self.input_text.bind('<Control-Return>', self._on_ctrl_return)
+            self.input_text.bind('<FocusIn>', lambda _e: self.input_box.set_border(INK), add='+')
+            self.input_text.bind('<FocusOut>', lambda _e: self.input_box.set_border(LINE), add='+')
+            inner.bind('<Enter>', lambda _e: self.input_box.set_border('#c9c9cc'), add='+')
+            inner.bind('<Leave>', lambda _e: self.input_box.set_border(
+                INK if self.input_text.focus_get() else LINE), add='+')
 
-            divider = tk.Frame(input_box, width=1, bg='#e3e3e3')
-            divider.grid(row=0, column=1, sticky='ns', pady=12)
+            divider = tk.Frame(inner, width=1, bg=LINE)
+            divider.grid(row=0, column=1, sticky='ns', pady=14)
 
-            side = tk.Frame(input_box, bg=CARD)
-            side.grid(row=0, column=2, sticky='ns', padx=(12, 12), pady=10)
+            side = tk.Frame(inner, bg=CARD)
+            side.grid(row=0, column=2, sticky='ns', padx=(14, 16), pady=12)
             tk.Label(side, text='模型选择', bg=CARD, fg=MUTED,
-                     font=('Microsoft YaHei UI', 9)).pack(anchor='w')
+                     font=(UI_FONT, 9)).pack(anchor='w')
             _api0 = ai_config(self.app.settings)
             _api_label0 = ('API · %s（云端）' % _api0['model']) if _api0 else ''
             self.model_var = tk.StringVar(
                 value=_api_label0 or self.app.ollama.chat_model or '检测模型…')
             _init_values = ((_api_label0,) if _api_label0 else ()) + (
                 (self.app.ollama.chat_model,) if self.app.ollama.chat_model else ())
-            self.model_box = ttk.Combobox(side, textvariable=self.model_var, state='readonly',
-                                          width=16, values=_init_values or ('检测模型…',))
-            self.model_box.pack(pady=(2, 0))
+            self.model_box = RoundedSelect(
+                side, self.model_var, values=_init_values or ('检测模型…',),
+                width_chars=18, font=(UI_FONT, 9))
+            self.model_box.pack(pady=(5, 0))
             self.model_box.bind('<<ComboboxSelected>>', self._on_model_change)
 
             hint_row = tk.Frame(body, bg=BG)
-            hint_row.grid(row=1, column=0, sticky='ew', pady=(6, 0))
-            tk.Label(hint_row, text='Enter 提问　·　Shift+Enter 换行', bg=BG, fg='#999999',
-                     font=('Microsoft YaHei UI', 9)).pack(side='left')
-            tk.Button(hint_row, text='＋ 随手记', relief='flat', bd=0, bg=BG, fg='#1a73e8',
-                      font=('Microsoft YaHei UI', 9), cursor='hand2',
-                      command=lambda: QuickNoteDialog(self.app)).pack(side='right')
-            tk.Button(hint_row, text='问答历史', relief='flat', bd=0, bg=BG, fg='#1a73e8',
-                      font=('Microsoft YaHei UI', 9), cursor='hand2',
-                      command=lambda: AskHistoryDialog(self.app)).pack(
-                side='right', padx=(0, 14))
+            hint_row.grid(row=1, column=0, sticky='ew', pady=(8, 0))
+            tk.Label(hint_row, text='Enter 提问　·　Shift+Enter 换行', bg=BG, fg=SUBTLE,
+                     font=(UI_FONT, 9)).pack(side='left')
+            RoundedButton(hint_row, '＋ 随手记',
+                          command=lambda: QuickNoteDialog(self.app),
+                          kind='ghost', height=30, padx=10,
+                          font=(UI_FONT, 9)).pack(side='right')
+            RoundedButton(hint_row, '问答历史',
+                          command=lambda: AskHistoryDialog(self.app),
+                          kind='ghost', height=30, padx=10,
+                          font=(UI_FONT, 9)).pack(side='right', padx=(0, 6))
 
-            self.answer_box = tk.Frame(self, bg=CARD, highlightbackground='#ebebeb',
-                                       highlightthickness=1)
+            self.answer_box = RoundedPanel(self, padx=1, pady=1, radius=14, height=300)
             self.answer_box.grid(row=2, column=0, sticky='nsew', padx=90, pady=(22, 0))
-            self.answer_box.rowconfigure(0, weight=1)
-            self.answer_box.columnconfigure(0, weight=1)
+            ans_body = self.answer_box.body
+            ans_body.rowconfigure(0, weight=1)
+            ans_body.columnconfigure(0, weight=1)
             self.answer_text = tk.Text(
-                self.answer_box, width=1, height=6, wrap='word', state='disabled', bd=0, highlightthickness=0,
-                bg=CARD, fg='#222222', font=('Microsoft YaHei UI', 11), padx=18, pady=14)
+                ans_body, width=1, height=6, wrap='word', state='disabled', bd=0,
+                highlightthickness=0, bg=CARD, fg=INK,
+                selectbackground='#e4e4e7', selectforeground=INK,
+                font=(UI_FONT, 11), padx=20, pady=16, spacing1=2, spacing3=2)
             self.answer_text.grid(row=0, column=0, sticky='nsew')
-            scroll = ttk.Scrollbar(self.answer_box, orient='vertical',
+            scroll = ttk.Scrollbar(ans_body, orient='vertical',
                                    command=self.answer_text.yview)
             self.answer_text.configure(yscrollcommand=scroll.set)
             scroll.grid(row=0, column=1, sticky='ns')
-            self.answer_text.tag_configure('meta', foreground='#888888', spacing1=2)
-            self.answer_text.tag_configure('hint', foreground='#aaaaaa')
             at = self.answer_text
-            at.tag_configure('md_bold', font=('Microsoft YaHei UI', 11, 'bold'))
-            at.tag_configure('md_h1', font=('Microsoft YaHei UI', 15, 'bold'),
+            at.tag_configure('meta', foreground=MUTED, spacing1=2)
+            at.tag_configure('hint', foreground=SUBTLE)
+            at.tag_configure('md_bold', font=(UI_FONT, 11, 'bold'), foreground=INK)
+            at.tag_configure('md_h1', font=(UI_FONT, 15, 'bold'), foreground=INK,
                              spacing1=8, spacing3=4)
-            at.tag_configure('md_h2', font=('Microsoft YaHei UI', 13, 'bold'),
+            at.tag_configure('md_h2', font=(UI_FONT, 13, 'bold'), foreground=INK,
                              spacing1=8, spacing3=3)
-            at.tag_configure('md_h3', font=('Microsoft YaHei UI', 12, 'bold'),
+            at.tag_configure('md_h3', font=(UI_FONT, 12, 'bold'), foreground=INK,
                              spacing1=6, spacing3=2)
-            at.tag_configure('md_code', font=('Consolas', 10), background='#f5f5f5',
+            at.tag_configure('md_code', font=('Consolas', 10), background='#f4f4f5',
                              lmargin1=12, lmargin2=12)
             at.tag_configure('md_inline_code', font=('Consolas', 10),
-                             background='#f2f2f2', foreground='#c7254e')
-            at.tag_configure('md_cite', foreground='#1a73e8',
-                             font=('Microsoft YaHei UI', 10, 'bold'))
-            at.tag_configure('md_bullet', foreground='#1a73e8',
-                             font=('Microsoft YaHei UI', 11, 'bold'))
-            at.tag_configure('md_rule', foreground='#dcdcdc')
-            at.tag_configure('md_quote', foreground='#666666',
+                             background='#f4f4f5', foreground='#be185d')
+            at.tag_configure('md_cite', foreground=ACCENT,
+                             font=(UI_FONT, 10, 'bold'))
+            at.tag_configure('md_bullet', foreground=ACCENT,
+                             font=(UI_FONT, 11, 'bold'))
+            at.tag_configure('md_rule', foreground=LINE)
+            at.tag_configure('md_quote', foreground='#52525b',
                              lmargin1=16, lmargin2=16)
-            at.tag_configure('section_title', font=('Microsoft YaHei UI', 10, 'bold'),
-                             foreground='#555555', spacing1=12, spacing3=4)
-            at.tag_configure('ref_num', font=('Microsoft YaHei UI', 10, 'bold'),
-                             foreground='#1a73e8')
-            at.tag_configure('ref_title', font=('Microsoft YaHei UI', 10),
-                             foreground='#333333')
-            at.tag_configure('ref_meta', font=('Microsoft YaHei UI', 9),
-                             foreground='#999999', lmargin1=16, lmargin2=16, spacing3=3)
+            at.tag_configure('section_title', font=(UI_FONT, 10, 'bold'),
+                             foreground='#52525b', spacing1=12, spacing3=4)
+            at.tag_configure('ref_num', font=(UI_FONT, 10, 'bold'),
+                             foreground=ACCENT)
+            at.tag_configure('ref_title', font=(UI_FONT, 10), foreground='#27272a')
+            at.tag_configure('ref_meta', font=(UI_FONT, 9), foreground=MUTED,
+                             lmargin1=16, lmargin2=16, spacing3=3)
             self._show_answer('提问后，回答会显示在这里。\n\n没有本地 Ollama？点右上角「API 设置」选一个服务商填上 API Key，就能直接用云端模型。', placeholder=True)
 
             self.status_var = tk.StringVar(value='')
             tk.Label(self, textvariable=self.status_var, bg=BG, fg=MUTED,
-                     font=('Microsoft YaHei UI', 9)).grid(row=3, column=0, sticky='w',
-                                                          padx=92, pady=(6, 10))
+                     font=(UI_FONT, 9)).grid(row=3, column=0, sticky='w',
+                                             padx=92, pady=(8, 12))
             make_page_tab(self, False, lambda: self.app.show_page('warehouse'))
 
         def _on_return(self, event):
@@ -9925,138 +11384,136 @@ loadDue();
             self.rowconfigure(1, weight=1)
 
             self.top_links = tk.Frame(self, bg=BG)
-            self.top_links.place(relx=1.0, x=-24, y=16, anchor='ne')
-            self.diary_btn = tk.Button(
-                self.top_links, text='日记 0', relief='flat', bd=0, bg=BG, fg=MUTED,
-                font=('Microsoft YaHei UI', 10), cursor='hand2', padx=8,
-                command=lambda: self.app.show_library(
+            self.top_links.place(relx=1.0, x=-26, y=14, anchor='ne')
+            link_font = (UI_FONT, 9)
+
+            self.diary_btn = RoundedButton(
+                self.top_links, '日记 0', kind='ghost', height=30, padx=10,
+                font=link_font, command=lambda: self.app.show_library(
                     lambda: self.app.store.list_items(tag=DIARY_TAG), '日记'))
             self.diary_btn.pack(side='right')
-            self.inbox_btn = tk.Button(
-                self.top_links, text='收件箱 0', relief='flat', bd=0, bg=BG, fg=MUTED,
-                font=('Microsoft YaHei UI', 10), cursor='hand2', padx=8,
-                command=lambda: self.app.show_library(
+            self.inbox_btn = RoundedButton(
+                self.top_links, '收件箱 0', kind='ghost', height=30, padx=10,
+                font=link_font, command=lambda: self.app.show_library(
                     lambda: self.app.store.list_items(inbox=True), '收件箱'))
-            self.inbox_btn.pack(side='right', padx=(0, 12))
-            self.remind_btn = tk.Button(
-                self.top_links, text='提醒 0', relief='flat', bd=0, bg=BG, fg=MUTED,
-                font=('Microsoft YaHei UI', 10), cursor='hand2', padx=8,
-                command=self.show_reminders)
-            self.remind_btn.pack(side='right', padx=(0, 12))
-            self.conflict_btn = tk.Button(
-                self.top_links, text='查矛盾', relief='flat', bd=0, bg=BG, fg=MUTED,
-                font=('Microsoft YaHei UI', 10), cursor='hand2', padx=8,
-                command=lambda: ConflictDialog(self.app))
-            self.conflict_btn.pack(side='right', padx=(0, 12))
-            self.gap_btn = tk.Button(
-                self.top_links, text='知识缺口 0', relief='flat', bd=0, bg=BG, fg=MUTED,
-                font=('Microsoft YaHei UI', 10), cursor='hand2', padx=8,
-                command=lambda: KnowledgeGapDialog(self.app))
-            self.gap_btn.pack(side='right', padx=(0, 12))
+            self.inbox_btn.pack(side='right', padx=(0, 4))
+            self.remind_btn = RoundedButton(
+                self.top_links, '提醒 0', kind='ghost', height=30, padx=10,
+                font=link_font, command=self.show_reminders)
+            self.remind_btn.pack(side='right', padx=(0, 4))
+            self.conflict_btn = RoundedButton(
+                self.top_links, '查矛盾', kind='ghost', height=30, padx=10,
+                font=link_font, command=lambda: ConflictDialog(self.app))
+            self.conflict_btn.pack(side='right', padx=(0, 4))
+            self.gap_btn = RoundedButton(
+                self.top_links, '知识缺口 0', kind='ghost', height=30, padx=10,
+                font=link_font, command=lambda: KnowledgeGapDialog(self.app))
+            self.gap_btn.pack(side='right', padx=(0, 4))
 
             search_wrap = tk.Frame(self, bg=BG)
-            search_wrap.grid(row=0, column=0, sticky='ew', padx=90, pady=(72, 0))
+            search_wrap.grid(row=0, column=0, sticky='ew', padx=70, pady=(68, 0))
             search_wrap.columnconfigure(0, weight=1)
             self.search_var = tk.StringVar()
-            entry = tk.Entry(search_wrap, textvariable=self.search_var, bd=0, relief='flat',
-                             bg=CARD, fg='#222222', highlightbackground=LINE,
-                             highlightthickness=1, font=('Microsoft YaHei UI', 14),
-                             insertbackground='#222222')
-            entry.grid(row=0, column=0, sticky='ew', ipady=9, padx=(0, 10))
-            entry.bind('<Return>', self.search)
-            search_btn = tk.Button(search_wrap, text='搜索', font=('Microsoft YaHei UI', 11),
-                                   relief='flat', bd=0, bg='#eef4ff', fg=ACCENT,
-                                   padx=18, pady=8, cursor='hand2', command=self.search)
-            search_btn.grid(row=0, column=1, sticky='ns')
+            self.search_entry = RoundedEntry(
+                search_wrap, textvariable=self.search_var, width_chars=46,
+                font=(UI_FONT, 14), height=44, radius=12)
+            self.search_entry.grid(row=0, column=0, sticky='ew', padx=(0, 10))
+            self.search_entry.bind_entry('<Return>', self.search)
+            RoundedButton(search_wrap, '搜索', command=self.search,
+                          kind='primary', height=44, padx=22,
+                          font=(UI_FONT, 11, 'bold'), radius=12).grid(
+                row=0, column=1, sticky='ns')
 
             filters = tk.Frame(search_wrap, bg=BG)
-            filters.grid(row=1, column=0, columnspan=2, sticky='w', pady=(8, 0))
-            small = ('Microsoft YaHei UI', 9)
-            tk.Label(filters, text='条件', bg=BG, fg=MUTED, font=small).pack(side='left')
+            filters.grid(row=1, column=0, columnspan=2, sticky='w', pady=(10, 0))
+            small = (UI_FONT, 9)
+
+            def lbl(text, pad=(0, 0)):
+                tk.Label(filters, text=text, bg=BG, fg=MUTED,
+                         font=small).pack(side='left', padx=pad)
+
+            lbl('条件')
             self.f_type = tk.StringVar(value='全部')
-            self.f_type_box = ttk.Combobox(
-                filters, textvariable=self.f_type, width=6, state='readonly',
+            self.f_type_box = RoundedSelect(
+                filters, self.f_type,
                 values=('全部', '日记', '待办', '视频', '图片', '书籍',
-                        '方法', '事实', '偏好', '教训', '故事', '观点'))
-            self.f_type_box.pack(side='left', padx=(6, 12))
-            tk.Label(filters, text='分类', bg=BG, fg=MUTED, font=small).pack(side='left')
+                        '方法', '事实', '偏好', '教训', '故事', '观点'),
+                width_chars=3, height=30, font=small)
+            self.f_type_box.pack(side='left', padx=(5, 6))
+            lbl('分类')
             self.f_cat = tk.StringVar(value='全部')
-            self.f_cat_box = ttk.Combobox(
-                filters, textvariable=self.f_cat, width=10, state='readonly',
-                values=('全部', '收件箱'))
-            self.f_cat_box.pack(side='left', padx=(6, 12))
-            tk.Label(filters, text='导入时间', bg=BG, fg=MUTED,
-                     font=small).pack(side='left')
+            self.f_cat_box = RoundedSelect(
+                filters, self.f_cat, values=('全部', '收件箱'),
+                width_chars=4, height=30, font=small)
+            self.f_cat_box.pack(side='left', padx=(5, 6))
+            lbl('导入时间')
             self.f_time = tk.StringVar(value='全部')
-            self.f_time_box = ttk.Combobox(
-                filters, textvariable=self.f_time, width=7, state='readonly',
-                values=('全部', '今天', '近7天', '近30天', '近90天', '今年', '自定义'))
-            self.f_time_box.pack(side='left', padx=(6, 6))
+            self.f_time_box = RoundedSelect(
+                filters, self.f_time,
+                values=('全部', '今天', '近7天', '近30天', '近90天', '今年', '自定义'),
+                width_chars=4, height=30, font=small)
+            self.f_time_box.pack(side='left', padx=(5, 5))
             self.f_from = tk.StringVar()
             self.f_to = tk.StringVar()
-            e_from = tk.Entry(filters, textvariable=self.f_from, width=10, bd=0,
-                              highlightbackground=LINE, highlightthickness=1,
-                              font=small)
-            e_from.pack(side='left', ipady=2)
+            e_from = RoundedEntry(filters, textvariable=self.f_from, width_chars=7,
+                                  font=small, height=30)
+            e_from.pack(side='left')
             tk.Label(filters, text='至', bg=BG, fg=MUTED, font=small).pack(
                 side='left', padx=(4, 4))
-            e_to = tk.Entry(filters, textvariable=self.f_to, width=10, bd=0,
-                            highlightbackground=LINE, highlightthickness=1,
-                            font=small)
-            e_to.pack(side='left', ipady=2)
+            e_to = RoundedEntry(filters, textvariable=self.f_to, width_chars=7,
+                                font=small, height=30)
+            e_to.pack(side='left')
             for widget in (e_from, e_to):
-                widget.bind('<Return>', self.search)
-            tk.Label(filters, text='标签', bg=BG, fg=MUTED, font=small).pack(
-                side='left', padx=(12, 0))
+                widget.bind_entry('<Return>', self.search)
+            lbl('标签', pad=(7, 0))
             self.f_tag = tk.StringVar()
-            e_tag = tk.Entry(filters, textvariable=self.f_tag, width=8, bd=0,
-                             highlightbackground=LINE, highlightthickness=1,
-                             font=small)
-            e_tag.pack(side='left', padx=(6, 10), ipady=2)
-            e_tag.bind('<Return>', self.search)
-            tk.Button(filters, text='重置', relief='flat', bd=0, bg='#eef4ff',
-                      fg=ACCENT, font=small, cursor='hand2',
-                      command=self._reset_filters).pack(side='left')
-            tk.Button(filters, text='别名表', relief='flat', bd=0, bg='#eef4ff',
-                      fg=ACCENT, font=small, cursor='hand2',
-                      command=self._edit_aliases).pack(side='left', padx=(6, 0))
-            tk.Label(filters, text='视图', bg=BG, fg=MUTED, font=small).pack(
-                side='left', padx=(12, 0))
+            e_tag = RoundedEntry(filters, textvariable=self.f_tag, width_chars=5,
+                                 font=small, height=30)
+            e_tag.pack(side='left', padx=(5, 6))
+            e_tag.bind_entry('<Return>', self.search)
+            RoundedButton(filters, '重置', command=self._reset_filters,
+                          kind='ghost', height=30, padx=7, font=small).pack(side='left')
+            RoundedButton(filters, '别名表', command=self._edit_aliases,
+                          kind='ghost', height=30, padx=7, font=small).pack(
+                side='left', padx=(1, 0))
+            lbl('视图', pad=(7, 0))
             self.view_var = tk.StringVar()
-            self.view_box = ttk.Combobox(filters, textvariable=self.view_var,
-                                         width=10, state='readonly', values=())
-            self.view_box.pack(side='left', padx=(6, 0))
+            self.view_box = RoundedSelect(filters, self.view_var, values=(),
+                                          width_chars=4, height=30, font=small)
+            self.view_box.pack(side='left', padx=(5, 0))
             self.view_box.bind('<<ComboboxSelected>>', self._apply_view)
-            tk.Button(filters, text='保存', relief='flat', bd=0, bg='#eef4ff',
-                      fg=ACCENT, font=small, cursor='hand2',
-                      command=self._save_view).pack(side='left', padx=(6, 0))
-            tk.Button(filters, text='删除', relief='flat', bd=0, bg='#eef4ff',
-                      fg=ACCENT, font=small, cursor='hand2',
-                      command=self._delete_view).pack(side='left', padx=(4, 0))
+            RoundedButton(filters, '保存', command=self._save_view,
+                          kind='ghost', height=30, padx=7, font=small).pack(
+                side='left', padx=(3, 0))
+            RoundedButton(filters, '删除', command=self._delete_view,
+                          kind='ghost', height=30, padx=7, font=small).pack(
+                side='left', padx=(1, 0))
 
             source_row = tk.Frame(search_wrap, bg=BG)
-            source_row.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
-            tk.Label(source_row, text='来源', bg=BG, fg=MUTED, font=small).pack(side='left')
+            source_row.grid(row=2, column=0, columnspan=2, sticky='w', pady=(8, 0))
+            tk.Label(source_row, text='来源', bg=BG, fg=MUTED,
+                     font=small).pack(side='left')
             self.f_source = tk.StringVar()
-            self.source_box = ttk.Combobox(source_row, textvariable=self.f_source,
-                                           width=30, values=())
+            self.source_box = RoundedComboEntry(source_row, self.f_source, values=(),
+                                                width_chars=26, font=small, height=30)
             self.source_box.pack(side='left', padx=(6, 10))
             self.source_box.bind('<Return>', self.search)
             self.source_box.bind('<<ComboboxSelected>>', self.search)
-            tk.Label(source_row, text='可选：点下拉选常用来源，或直接输入关键词（如 抖音 / 书: / 随手记 / [KB]；多个词用空格隔开表示同时包含）',
-                     bg=BG, fg='#999999', font=small).pack(side='left')
+            tk.Label(source_row,
+                     text='可选：点下拉选常用来源，或直接输入关键词（如 抖音 / 书: / 随手记 / [KB]；多个词用空格隔开表示同时包含）',
+                     bg=BG, fg=SUBTLE, font=small).pack(side='left')
 
             actions = tk.Frame(self, bg=BG)
             actions.grid(row=1, column=0)
-            for text, command in (('导 入', self.import_menu), ('导 出', self.export_markdown)):
-                big = tk.Button(actions, text=text, font=('Microsoft YaHei UI', 15),
-                                width=9, height=2, bg=CARD, fg='#333333',
-                                activebackground='#eef4ff', activeforeground=ACCENT,
-                                relief='solid', bd=1, cursor='hand2', command=command)
-                big.pack(side='left', padx=22, pady=10)
+            RoundedButton(actions, '导 入', command=self.import_menu, kind='primary',
+                          height=66, padx=42, radius=14,
+                          font=(UI_FONT, 15)).pack(side='left', padx=22, pady=10)
+            RoundedButton(actions, '导 出', command=self.export_markdown,
+                          kind='secondary', height=66, padx=42, radius=14,
+                          font=(UI_FONT, 15)).pack(side='left', padx=22, pady=10)
 
             self.cat_frame = tk.Frame(self, bg=BG)
-            self.cat_frame.grid(row=2, column=0, sticky='ew', padx=40, pady=(14, 18))
+            self.cat_frame.grid(row=2, column=0, sticky='ew', padx=40, pady=(12, 18))
             make_page_tab(self, True, lambda: self.app.show_page('ask'))
 
         def refresh_categories(self):
@@ -10087,13 +11544,13 @@ loadDue();
                 pass
             per_row = 7
             for index, row in enumerate(categories):
-                canvas = tk.Canvas(self.cat_frame, width=150, height=52, bg=BG,
-                                   highlightthickness=0, cursor='hand2')
-                self._draw_cat_tab(canvas, row['name'], row['item_count'])
-                canvas.grid(row=index // per_row, column=index % per_row,
-                            padx=4, pady=0, sticky='s')
-                canvas.bind('<Button-1>', lambda _e, cid=row['id'], lb=row['name']:
-                            self.app.open_category(cid, False, lb))
+                tab = IndexTab(
+                    self.cat_frame, row['name'], row['item_count'],
+                    lambda cid=row['id'], lb=row['name']:
+                        self.app.open_category(cid, False, lb),
+                    width=150, height=54)
+                tab.grid(row=index // per_row, column=index % per_row,
+                         padx=4, pady=3, sticky='s')
             for column in range(max(1, min(per_row, len(categories) or 1))):
                 self.cat_frame.columnconfigure(column, weight=1)
 
@@ -10495,54 +11952,121 @@ loadDue();
             self.rowconfigure(1, weight=1)
 
             head = tk.Frame(self, bg=BG)
-            head.grid(row=0, column=0, sticky='ew', padx=18, pady=(14, 8))
-            back = tk.Button(head, text='← 仓库', relief='flat', bd=0, bg=BG, fg=ACCENT,
-                             font=('Microsoft YaHei UI', 11), cursor='hand2', padx=6,
-                             command=lambda: self.app.show_page('warehouse'))
-            back.pack(side='left')
+            head.grid(row=0, column=0, sticky='ew', padx=20, pady=(16, 10))
+            RoundedButton(head, '← 仓库',
+                          command=lambda: self.app.show_page('warehouse'),
+                          kind='ghost', height=32, padx=10,
+                          font=(UI_FONT, 10)).pack(side='left')
             self.title_var = tk.StringVar(value='全部条目')
-            tk.Label(head, textvariable=self.title_var, bg=BG, fg='#222222',
-                     font=('Microsoft YaHei UI', 15, 'bold')).pack(side='left', padx=(16, 0))
-            new = tk.Button(head, text='＋ 新建', relief='flat', bd=0, bg='#eef4ff', fg=ACCENT,
-                            font=('Microsoft YaHei UI', 11), cursor='hand2', padx=14, pady=5,
-                            command=lambda: self.app.open_editor(None))
-            new.pack(side='right')
+            tk.Label(head, textvariable=self.title_var, bg=BG, fg=INK,
+                     font=(UI_FONT, 15, 'bold')).pack(side='left', padx=(14, 0))
+            RoundedButton(head, '＋ 新建',
+                          command=lambda: self.app.open_editor(None),
+                          kind='primary', height=34, padx=14,
+                          font=(UI_FONT, 10)).pack(side='right')
 
-            wrap = tk.Frame(self, bg=CARD)
-            wrap.grid(row=1, column=0, sticky='nsew', padx=18, pady=(0, 18))
-            wrap.rowconfigure(0, weight=1)
-            wrap.columnconfigure(0, weight=1)
-            self.tree = ttk.Treeview(wrap, columns=('title', 'cat', 'tags', 'source', 'updated'),
+            content = tk.Frame(self, bg=BG)
+            content.grid(row=1, column=0, sticky='nsew', padx=20, pady=(0, 18))
+            content.rowconfigure(0, weight=1)
+            content.columnconfigure(0, weight=1)
+
+            list_panel = RoundedPanel(content, padx=1, pady=1, radius=12, height=260)
+            list_panel.grid(row=0, column=0, sticky='nsew')
+            holder = list_panel.body
+            self.tree = ttk.Treeview(holder,
+                                     columns=('title', 'cat', 'tags', 'source', 'updated'),
                                      show='headings', selectmode='browse')
-            for column, text, width, anchor in (
-                    ('title', '标题', 300, 'w'), ('cat', '分类', 80, 'w'),
-                    ('tags', '标签', 170, 'w'), ('source', '来源标签', 420, 'w'),
-                    ('updated', '更新时间', 110, 'w')):
-                self.tree.heading(column, text=text)
-                self.tree.column(column, width=width, anchor=anchor)
-            self.tree.grid(row=0, column=0, sticky='nsew')
-            scroll = ttk.Scrollbar(wrap, orient='vertical', command=self.tree.yview)
+            for column, text, width, anchor, stretch in (
+                    ('title', '标题', 280, 'w', True), ('cat', '分类', 82, 'w', False),
+                    ('tags', '标签', 170, 'w', False), ('source', '来源标签', 390, 'w', True),
+                    ('updated', '更新时间', 140, 'w', False)):
+                self.tree.heading(column, text=text, anchor=anchor)
+                self.tree.column(column, width=width, minwidth=60, anchor=anchor,
+                                 stretch=stretch)
+            self.tree.tag_configure('hover', background='#fafafa')
+            self.tree.pack(side='left', fill='both', expand=True)
+            scroll = ttk.Scrollbar(holder, orient='vertical', command=self.tree.yview)
             self.tree.configure(yscrollcommand=scroll.set)
-            scroll.grid(row=0, column=1, sticky='ns')
+            scroll.pack(side='right', fill='y')
+            self._hover_row = None
             self.tree.bind('<Double-1>', self._open_selected)
             self.tree.bind('<Return>', self._open_selected)
             self.tree.bind('<<TreeviewSelect>>', self._on_select)
+            self.tree.bind('<Motion>', self._on_tree_motion)
+            self.tree.bind('<Leave>', self._on_tree_leave)
 
-            preview = tk.Frame(wrap, bg=CARD, highlightbackground=LINE,
-                               highlightthickness=1, height=130)
-            preview.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(6, 0))
-            preview.grid_propagate(False)
-            preview.columnconfigure(0, weight=1)
-            preview.rowconfigure(0, weight=1)
-            self.preview = tk.Text(preview, wrap='word', bd=0, highlightthickness=0,
-                                   bg=CARD, fg='#222222', state='disabled',
-                                   font=('Microsoft YaHei UI', 10), padx=10, pady=8)
+            self.empty_canvas = tk.Canvas(holder, bg=CARD, highlightthickness=0, bd=0)
+            self.empty_canvas.bind('<Configure>', self._draw_empty)
+
+            preview_panel = RoundedPanel(content, padx=1, pady=1, radius=12, height=140)
+            preview_panel.grid(row=1, column=0, sticky='ew', pady=(10, 0))
+            pbody = preview_panel.body
+            pbody.rowconfigure(0, weight=1)
+            pbody.columnconfigure(0, weight=1)
+            self.preview = tk.Text(pbody, wrap='word', bd=0, highlightthickness=0,
+                                   bg=CARD, fg=INK, state='disabled',
+                                   selectbackground='#e4e4e7', selectforeground=INK,
+                                   font=(UI_FONT, 10), padx=14, pady=10)
             self.preview.grid(row=0, column=0, sticky='nsew')
-            self.preview.tag_configure('hit', background='#ffe58a')
-            pscroll = ttk.Scrollbar(preview, orient='vertical',
+            self.preview.tag_configure('hit', background='#fde68a')
+            self.preview.tag_configure('placeholder', foreground=SUBTLE,
+                                       font=(UI_FONT, 10))
+            pscroll = ttk.Scrollbar(pbody, orient='vertical',
                                     command=self.preview.yview)
             pscroll.grid(row=0, column=1, sticky='ns')
             self.preview.configure(yscrollcommand=pscroll.set)
+
+        def _on_tree_motion(self, event):
+            try:
+                row = self.tree.identify_row(event.y)
+            except Exception:
+                row = ''
+            if row == (self._hover_row or ''):
+                return
+            old = self._hover_row
+            self._hover_row = row or None
+            try:
+                if old and self.tree.exists(old):
+                    self.tree.item(old, tags=())
+                if row:
+                    self.tree.item(row, tags=('hover',))
+            except Exception:
+                pass
+
+        def _on_tree_leave(self, _event=None):
+            old = self._hover_row
+            self._hover_row = None
+            try:
+                if old and self.tree.exists(old):
+                    self.tree.item(old, tags=())
+            except Exception:
+                pass
+
+        def _draw_empty(self, _event=None):
+            try:
+                c = self.empty_canvas
+                w, h = c.winfo_width(), c.winfo_height()
+                if w < 40 or h < 40:
+                    return
+                c.delete('all')
+                c.create_text(w / 2.0, h / 2.0 - 8, text='这里还没有条目',
+                              fill='#52525b', font=(UI_FONT, 12, 'bold'))
+                c.create_text(w / 2.0, h / 2.0 + 16,
+                              text='回到仓库页搜索、导入，或点右上角「＋ 新建」记一条',
+                              fill=SUBTLE, font=(UI_FONT, 9))
+            except Exception:
+                pass
+
+        def _refresh_empty(self):
+            try:
+                if self.tree.get_children():
+                    self.empty_canvas.place_forget()
+                else:
+                    self.empty_canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+                    self.empty_canvas.lift()
+                    self.empty_canvas.after_idle(self._draw_empty)
+            except Exception:
+                pass
 
         def _on_select(self, _event=None):
             selection = self.tree.selection()
@@ -10604,6 +12128,8 @@ loadDue();
             try:
                 self.preview.configure(state='normal')
                 self.preview.delete('1.0', 'end')
+                self.preview.insert('1.0', '选中上面任意一条，在这里预览标题、来源与正文。',
+                                    ('placeholder',))
                 self.preview.configure(state='disabled')
             except Exception:
                 pass
@@ -10625,6 +12151,8 @@ loadDue();
                         (item.get('updated_at') or '')[0:16]))
             except Exception as exc:
                 messagebox.showerror(APP_TITLE, '列表加载失败：%s' % exc)
+            self._hover_row = None
+            self._refresh_empty()
             self.title_var.set('%s · %d 条' % (title, len(items)))
 
         def reload(self):
